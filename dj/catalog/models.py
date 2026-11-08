@@ -1,0 +1,321 @@
+from decimal import Decimal
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
+from django.db import models
+from django.db.models import Q
+from django.utils import timezone
+
+from core.models import ActiveModel, Channel
+from core.utils import money
+
+CODE_VALIDATOR = RegexValidator(
+    r"^[A-Z0-9]{1,20}$", "Use 1 to 20 capital letters or digits. No dashes or spaces."
+)
+PRICE = dict(max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0"))])
+
+
+class UpperCodeField(models.CharField):
+    """Code stored in capitals so SKUs are always consistent."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("max_length", 20)
+        kwargs.setdefault("validators", [CODE_VALIDATOR])
+        super().__init__(*args, **kwargs)
+
+    def pre_save(self, model_instance, add):
+        value = (getattr(model_instance, self.attname) or "").strip().upper()
+        setattr(model_instance, self.attname, value)
+        return value
+
+
+class Supplier(ActiveModel):
+    name = models.CharField(max_length=120)
+    code = UpperCodeField(unique=True)
+    phone = models.CharField(max_length=30, blank=True)
+    notes = models.TextField(blank=True)
+
+    def __str__(self):
+        return f"{self.code} - {self.name}"
+
+
+class Category(ActiveModel):
+    name = models.CharField(max_length=80, unique=True)
+    parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="children")
+
+    class Meta:
+        verbose_name_plural = "categories"
+
+    def __str__(self):
+        return self.name
+
+
+class Size(models.Model):
+    code = UpperCodeField(unique=True)
+    label = models.CharField(max_length=40)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "code"]
+
+    def __str__(self):
+        return self.label
+
+
+class Color(models.Model):
+    code = UpperCodeField(unique=True)
+    label = models.CharField(max_length=40)
+    hex_value = models.CharField(max_length=7, blank=True, help_text="Optional, e.g. #000000")
+
+    class Meta:
+        ordering = ["label"]
+
+    def __str__(self):
+        return self.label
+
+
+class Product(ActiveModel):
+    supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, related_name="products")
+    product_code = UpperCodeField()
+    name = models.CharField(max_length=160)
+    category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name="products")
+    description = models.TextField(blank=True)
+    vat_rate = models.DecimalField(
+        "VAT %", max_digits=5, decimal_places=2, default=Decimal("15.00"),
+        validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("100"))],
+        help_text="Per product. Snapshotted onto each order item.",
+    )
+    marketing_budget = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    marketing_spent = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    is_published = models.BooleanField(
+        default=False, help_text="Visible on the online storefront. Needs at least one image."
+    )
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["supplier", "product_code"], name="uniq_supplier_product_code")]
+
+    def clean(self):
+        if self.is_published and self.pk and not self.images.exists():
+            raise ValidationError({"is_published": "Add at least one image before publishing online."})
+
+    @property
+    def marketing_remaining(self):
+        return self.marketing_budget - self.marketing_spent
+
+    def __str__(self):
+        return f"{self.supplier.code}-{self.product_code} {self.name}"
+
+
+class ProductImage(models.Model):
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="images")
+    image = models.ImageField(upload_to="products/%Y/%m")  # needs Pillow
+    sort_order = models.PositiveSmallIntegerField(default=0)
+    is_primary = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-is_primary", "sort_order", "id"]
+
+
+class ProductVariant(ActiveModel):
+    """One size and color combination. Stock, price and SKU live here."""
+
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="variants")
+    size = models.ForeignKey(Size, on_delete=models.PROTECT, related_name="+")
+    color = models.ForeignKey(Color, on_delete=models.PROTECT, related_name="+")
+    sku = models.CharField(max_length=100, unique=True, editable=False)
+    barcode = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    list_price = models.DecimalField("list price (excl. VAT)", **PRICE)
+    cost_price = models.DecimalField(**PRICE)
+    weight_kg = models.DecimalField(max_digits=6, decimal_places=3, default=Decimal("0.500"),
+                                    help_text="Used for Pathao delivery price.")
+    reorder_level = models.PositiveIntegerField(default=0, help_text="Low-stock view uses this.")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["product", "size", "color"], name="uniq_product_size_color")]
+
+    def build_sku(self):
+        """SUPPLIER-PRODUCT-SIZE-COLOR, e.g. RM-TS001-M-BLK."""
+        p = self.product
+        return f"{p.supplier.code}-{p.product_code}-{self.size.code}-{self.color.code}".upper()
+
+    def save(self, *args, **kwargs):
+        self.sku = self.build_sku()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.sku
+
+
+class PriceRule(ActiveModel):
+    """Sale, clearance or pop-up event price, by dates, channel and location."""
+
+    class Label(models.TextChoices):
+        SALE = "sale", "Sale"
+        CLEARANCE = "clearance", "Clearance"
+        EVENT = "event", "Pop-up event price"
+
+    class Kind(models.TextChoices):
+        FIXED_PRICE = "fixed", "Fixed price (excl. VAT)"
+        PERCENT_OFF = "percent", "Percent off list price"
+
+    name = models.CharField(max_length=120)
+    label = models.CharField(max_length=20, choices=Label.choices)
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    value = models.DecimalField(max_digits=12, decimal_places=2)
+    channel = models.CharField(max_length=20, choices=Channel.choices, blank=True, help_text="Blank = all channels.")
+    location = models.ForeignKey("inventory.Location", null=True, blank=True, on_delete=models.CASCADE,
+                                 related_name="price_rules", help_text="Blank = all locations.")
+    product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    variant = models.ForeignKey(ProductVariant, null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    category = models.ForeignKey(Category, null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    priority = models.PositiveSmallIntegerField(default=10, help_text="Higher wins. Ties go to the lower price.")
+
+    def clean(self):
+        targets = [self.product_id, self.variant_id, self.category_id]
+        if sum(t is not None for t in targets) != 1:
+            raise ValidationError("Pick exactly one of product, variant or category.")
+        if self.ends_at and self.starts_at and self.ends_at <= self.starts_at:
+            raise ValidationError({"ends_at": "End must be after start."})
+        if self.kind == self.Kind.PERCENT_OFF and not (0 < self.value <= 100):
+            raise ValidationError({"value": "Percent must be between 0 and 100."})
+
+    def price_for(self, variant):
+        if self.kind == self.Kind.FIXED_PRICE:
+            return money(self.value)
+        return money(variant.list_price * (Decimal("100") - self.value) / Decimal("100"))
+
+    def __str__(self):
+        return self.name
+
+
+def resolve_price(variant, *, channel=None, location=None, at=None):
+    """Price staff should charge now (excl. VAT) and the rule behind it.
+
+    Returns (price, rule_or_None). Highest priority wins; ties go to the
+    lower price. Online prices stay at list price unless a rule applies.
+    """
+    at = at or timezone.now()
+    rules = PriceRule.objects.filter(is_active=True, starts_at__lte=at, ends_at__gte=at).filter(
+        Q(variant=variant) | Q(product=variant.product) | Q(category=variant.product.category)
+    ).filter(Q(channel="") | Q(channel=channel)).filter(Q(location__isnull=True) | Q(location=location))
+    best = None
+    for rule in rules:
+        candidate = (rule.priority, -rule.price_for(variant), rule)
+        if best is None or candidate[:2] > best[:2]:
+            best = candidate
+    if best is None:
+        return variant.list_price, None
+    return -best[1], best[2]
+
+
+class Coupon(ActiveModel):
+    """Created by the Owner only. Mainly for online orders (planned for v1.1)."""
+
+    class Kind(models.TextChoices):
+        PERCENT = "percent", "Percent off"
+        FIXED = "fixed", "Fixed amount off"
+
+    code = UpperCodeField(unique=True)
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    value = models.DecimalField(max_digits=12, decimal_places=2)
+    min_order_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    usage_limit = models.PositiveIntegerField(null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+",
+                                   limit_choices_to={"role": "owner"})
+
+    def is_valid_now(self, subtotal=Decimal("0"), at=None):
+        at = at or timezone.now()
+        if not self.is_active or not (self.starts_at <= at <= self.ends_at):
+            return False
+        if subtotal < self.min_order_amount:
+            return False
+        if self.usage_limit is not None and self.redemptions.count() >= self.usage_limit:
+            return False
+        return True
+
+    def __str__(self):
+        return self.code
+
+
+def set_marketing_budget(*, user, amount, product=None, location=None):
+    """Owner only. Staff can see the remaining budget but cannot raise or lower it."""
+    if not getattr(user, "can_set_budgets", False):
+        raise PermissionError("Only the Owner can change a marketing budget.")
+    amount = money(amount)
+    if amount < 0:
+        raise ValidationError("Marketing budget cannot be negative.")
+    if (product is None) == (location is None):
+        raise ValidationError("Set the budget on a product or a pop-up event, not both.")
+    if product is not None:
+        product.marketing_budget = amount
+        product.save(update_fields=["marketing_budget", "updated_at"])
+        return product
+    location.event_marketing_budget = amount
+    location.save(update_fields=["event_marketing_budget", "updated_at"])
+    return location
+
+
+class MarketingSpend(models.Model):
+    """One manual spend against a product budget or a pop-up event budget.
+
+    Rows are not edited. A mistake is corrected with a negative amount, and only the Owner can post that.
+    Product.marketing_spent and Location.event_marketing_spent are caches of these rows.
+    """
+
+    product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.PROTECT, related_name="marketing_spends")
+    location = models.ForeignKey(
+        "inventory.Location", null=True, blank=True, on_delete=models.PROTECT, related_name="marketing_spends",
+        help_text="Pop-up event this spend belongs to. Not used together with product.",
+    )
+    amount = models.DecimalField(max_digits=12, decimal_places=2, help_text="Positive = spend. Negative = Owner reversal.")
+    note = models.CharField(max_length=255, blank=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["product"]), models.Index(fields=["location"])]
+
+    def clean(self):
+        if (self.product_id is None) == (self.location_id is None):
+            raise ValidationError("Record the spend against a product or a pop-up event, not both.")
+        if self.amount == 0:
+            raise ValidationError({"amount": "Amount cannot be zero."})
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError("Marketing spend rows cannot be edited. Post a reversing entry.")
+        self.full_clean()
+        super().save(*args, **kwargs)
+        self._add_to_cache()
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Marketing spend rows cannot be deleted. Post a reversing entry.")
+
+    def _add_to_cache(self):
+        if self.product_id:
+            Product.objects.filter(pk=self.product_id).update(
+                marketing_spent=models.F("marketing_spent") + self.amount
+            )
+        else:
+            from inventory.models import Location
+            Location.objects.filter(pk=self.location_id).update(
+                event_marketing_spent=models.F("event_marketing_spent") + self.amount
+            )
+
+
+def record_marketing_spend(*, user, amount, product=None, location=None, note=""):
+    """Staff may record a spend. Only the Owner may post a negative (reversing) amount."""
+    if not getattr(user, "can_record_marketing_spend", False):
+        raise PermissionError("You cannot record marketing spend.")
+    amount = money(amount)
+    if amount < 0 and not getattr(user, "is_owner", False):
+        raise PermissionError("Only the Owner can reverse a marketing spend.")
+    return MarketingSpend.objects.create(
+        product=product, location=location, amount=amount, note=note, recorded_by=user,
+    )
