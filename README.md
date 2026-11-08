@@ -18,7 +18,7 @@
 | Requirements | **Frozen** |
 | Roles & Permissions | Locked |
 | SKU Scheme | Locked |
-| Django Models (first draft) | Exists – needs update |
+| Django Models | Complete for frozen v1 rules, in `dj/` |
 | Frontend | Not started |
 | Codebase | Not started |
 | Deployment | Not started |
@@ -27,6 +27,7 @@
 
 ## Quick Links
 
+- [Django models](dj/README.md)
 - [Frozen Requirements](docs/FROZEN_REQUIREMENTS.md)
 - [Roles & Permissions](docs/ROLES_AND_PERMISSIONS.md)
 - [SKU Naming Scheme](docs/SKU_SCHEME.md)
@@ -83,9 +84,8 @@ blues-lifestyle-website/
 
 ## Next Steps
 
-1. Update Django models to match frozen requirements
-2. Create ERD
-3. Design bulk-entry tools
-4. Build core apps
-5. Staff sales screen + public catalogue
-6. Deploy to cPanel
+1. Create ERD
+2. Design bulk-entry tools
+3. Build core apps
+4. Staff sales screen + public catalogue
+5. Deploy to cPanel
