@@ -11,35 +11,40 @@
 
 ---
 
-## Project Status (as of 8 November 2026)
+## Project Status (as of 11 November 2026)
 
 | Area | Status |
 |------|--------|
-| Requirements | **Frozen** |
-| Roles & Permissions | Locked |
+| Requirements | **Frozen** (this branch) |
+| Roles & Permissions | Locked in docs; group setup is on `Code-1` |
 | SKU Scheme | Locked |
-| Django Models | Complete for frozen v1 rules, in `dj/` |
+| ERD | Done — [docs/ERD.md](docs/ERD.md) |
+| Django models | Frozen v1 rules, also copied into branch `Code-1` |
+| Runnable project | Branch **`Code-1`** (`manage.py`, migrations, admin). Review: [docs/CODE_REVIEW.md on Code-1](https://github.com/Sadmansam456-sudo/blues-lifestyle-website/blob/Code-1/docs/CODE_REVIEW.md) |
 | Frontend | Not started |
-| Codebase | Not started |
 | Deployment | Not started |
+
+`main` and `Code-1` diverged. Do not merge blindly. `sales/admin.py` and `inventory/admin.py` on `Code-1` currently fail to import.
 
 ---
 
 ## Quick Links
 
-- [Django models](dj/README.md)
+- [Django models (reference pack)](dj/README.md)
 - [Frozen Requirements](docs/FROZEN_REQUIREMENTS.md)
 - [Roles & Permissions](docs/ROLES_AND_PERMISSIONS.md)
 - [SKU Naming Scheme](docs/SKU_SCHEME.md)
+- [Entity relationship diagram](docs/ERD.md)
 - [Original Build Plan Summary](docs/ORIGINAL_PLAN_SUMMARY.md)
 - [Handoff Summary](docs/HANDOFF_SUMMARY.md)
+- [Code-1 review](https://github.com/Sadmansam456-sudo/blues-lifestyle-website/blob/Code-1/docs/CODE_REVIEW.md)
 
 ---
 
 ## Tech Stack
 
-- **Backend:** Django
-- **Database:** MariaDB
+- **Backend:** Django 5.2
+- **Database:** SQLite locally, MariaDB on cPanel
 - **Hosting:** cPanel (Setup Python App)
 - **Payments:** COD (v1), bKash (later – fields prepared)
 - **Delivery:** Pathao Courier (manual consignment ID in v1)
@@ -61,31 +66,10 @@
 
 ---
 
-## Repository Structure (planned)
-
-```
-blues-lifestyle-website/
-├── docs/                  # All project documentation
-├── apps/
-│   ├── accounts/
-│   ├── catalog/
-│   ├── inventory/
-│   ├── sales/
-│   ├── crm/
-│   └── core/
-├── config/                # Django settings
-├── templates/
-├── static/
-├── requirements.txt
-└── manage.py
-```
-
----
-
 ## Next Steps
 
-1. Create ERD
-2. Design bulk-entry tools
-3. Build core apps
-4. Staff sales screen + public catalogue
+1. Fix the two broken admin files on `Code-1` (`python manage.py check` must pass)
+2. Run `python manage.py setup_roles`
+3. Enter opening data (locations, sizes, colours, suppliers, products)
+4. Staff sales screen, then public catalogue
 5. Deploy to cPanel
