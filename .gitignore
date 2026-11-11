@@ -5,3 +5,8 @@ db.sqlite3
 .envmedia/
 .env
 *.bak
+__pycache__/
+*.pyc
+.venv/
+audit_report.txt
+models_report.txt
