@@ -11,11 +11,9 @@ Reviewed 11 November 2026. Fixes pushed the same day.
 - `core/admin.py` keeps a single business-settings row. The permission methods are on the admin class, not loose functions.
 - `config/urls.py` serves uploaded images while `DEBUG` is on.
 - `core/__init__.py` added.
-- `accounts/management/commands/__init__.py` added so `setup_roles` is a real command package.
+- `accounts/management/commands/__init__.py` added, and the mistyped `__init__,py` file removed, so `setup_roles` is a real command.
 
 ## Still on you locally
-
-The bad filename `accounts/management/commands/__init__,py` (comma) may still be in the branch until that blob is deleted. If both files exist, delete the comma one.
 
 These were already committed and `.gitignore` will not remove them:
 
