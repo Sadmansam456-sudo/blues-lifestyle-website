@@ -20,11 +20,11 @@
 | SKU Scheme | Locked |
 | ERD | Done — [docs/ERD.md](docs/ERD.md) |
 | Django models | Frozen v1 rules, also copied into branch `Code-1` |
-| Runnable project | Branch **`Code-1`** (`manage.py`, migrations, admin). Review: [docs/CODE_REVIEW.md on Code-1](https://github.com/Sadmansam456-sudo/blues-lifestyle-website/blob/Code-1/docs/CODE_REVIEW.md) |
+| Runnable project | Branch **`Code-1`**. Admin import errors fixed. Review: [docs/CODE_REVIEW.md on Code-1](https://github.com/Sadmansam456-sudo/blues-lifestyle-website/blob/Code-1/docs/CODE_REVIEW.md) |
 | Frontend | Not started |
 | Deployment | Not started |
 
-`main` and `Code-1` diverged. Do not merge blindly. `sales/admin.py` and `inventory/admin.py` on `Code-1` currently fail to import.
+`main` and `Code-1` are still separate histories. Do not merge them as one folder without checking paths (`dj/` here, apps at the root on `Code-1`).
 
 ---
 
@@ -68,8 +68,7 @@
 
 ## Next Steps
 
-1. Fix the two broken admin files on `Code-1` (`python manage.py check` must pass)
-2. Run `python manage.py setup_roles`
-3. Enter opening data (locations, sizes, colours, suppliers, products)
-4. Staff sales screen, then public catalogue
-5. Deploy to cPanel
+1. On your PC: `git pull origin Code-1`, then `python manage.py check` and `python manage.py setup_roles`
+2. Enter opening data (locations, sizes, colours, suppliers, products)
+3. Staff sales screen, then public catalogue
+4. Deploy to cPanel
