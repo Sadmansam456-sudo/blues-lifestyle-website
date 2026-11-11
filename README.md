@@ -1,8 +1,10 @@
 # Blues Lifestyle — Code-1
 
-Runnable Django project for the retail back office. Requirements and the ERD live on `main` until the branches are merged.
+Runnable Django project for the retail back office. Requirements and the ERD live on `main`.
 
-**Status (11 November 2026):** local project runs on SQLite. Admin, migrations, and role groups are in progress. See [docs/CODE_REVIEW.md](docs/CODE_REVIEW.md) before the next change. `sales/admin.py` and `inventory/admin.py` currently fail to import.
+**Status (11 November 2026):** admin import errors are fixed. Pull this branch, then run `python manage.py check`.
+
+Review: [docs/CODE_REVIEW.md](docs/CODE_REVIEW.md)
 
 ## Layout
 
@@ -23,6 +25,7 @@ core/            business settings, audit, owner alerts
 .\.venv\Scripts\Activate.ps1
 python manage.py migrate
 python manage.py setup_roles
+python manage.py check
 python manage.py runserver
 ```
 

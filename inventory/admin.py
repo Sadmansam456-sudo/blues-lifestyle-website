@@ -1,4 +1,14 @@
 from django.contrib import admin, messages
+
+from .models import (
+    Location,
+    PurchaseOrder,
+    PurchaseOrderItem,
+    StockLevel,
+    StockMovement,
+    StockTransfer,
+    StockTransferItem,
+)
 from .services import InsufficientStock, receive_transfer, send_transfer
 
 
@@ -13,6 +23,12 @@ class ReadOnlyAdmin(admin.ModelAdmin):
         return False
 
 
+@admin.register(Location)
+class LocationAdmin(admin.ModelAdmin):
+    list_display = ("code", "name", "location_type", "event_start", "event_end", "is_active")
+    list_filter = ("location_type", "is_active")
+
+
 @admin.register(StockLevel)
 class StockLevelAdmin(ReadOnlyAdmin):
     list_display = ("variant", "location", "quantity", "updated_at")
@@ -25,6 +41,11 @@ class StockMovementAdmin(ReadOnlyAdmin):
     list_display = ("variant", "location", "quantity", "movement_type", "occurred_at", "created_by")
     list_filter = ("movement_type", "location")
     search_fields = ("variant__sku",)
+
+
+class StockTransferItemInline(admin.TabularInline):
+    model = StockTransferItem
+    extra = 1
 
 
 @admin.register(StockTransfer)
@@ -42,13 +63,38 @@ class StockTransferAdmin(admin.ModelAdmin):
 
     @admin.action(description="Send selected drafts (takes stock out)")
     def send_selected(self, request, queryset):
-        for t in queryset.filter(status=StockTransfer.Status.DRAFT):
+        sent = 0
+        for transfer in queryset.filter(status=StockTransfer.Status.DRAFT):
             try:
-                send_transfer(t, request.user)
+                send_transfer(transfer, request.user)
+                sent += 1
             except InsufficientStock as exc:
                 self.message_user(request, str(exc), messages.ERROR)
+        if sent:
+            self.message_user(request, f"Sent {sent} transfer(s).")
 
     @admin.action(description="Receive selected in-transit transfers (puts stock in)")
     def receive_selected(self, request, queryset):
-        for t in queryset.filter(status=StockTransfer.Status.IN_TRANSIT):
-            receive_transfer(t, request.user)
+        count = 0
+        for transfer in queryset.filter(status=StockTransfer.Status.IN_TRANSIT):
+            receive_transfer(transfer, request.user)
+            count += 1
+        if count:
+            self.message_user(request, f"Received {count} transfer(s).")
+
+
+class PurchaseOrderItemInline(admin.TabularInline):
+    model = PurchaseOrderItem
+    extra = 1
+
+
+@admin.register(PurchaseOrder)
+class PurchaseOrderAdmin(admin.ModelAdmin):
+    list_display = ("po_number", "supplier", "location", "status", "ordered_at")
+    list_filter = ("status", "supplier")
+    inlines = [PurchaseOrderItemInline]
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.created_by = request.user
+        super().save_model(request, obj, form, change)

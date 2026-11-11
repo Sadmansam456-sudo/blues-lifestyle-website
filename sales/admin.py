@@ -1,5 +1,8 @@
 from django.contrib import admin
+
 from inventory.services import record_return
+
+from .models import Invoice, Order, OrderItem, Payment, ReturnItem, SalesReturn
 
 
 class NoAddDeleteAdmin(admin.ModelAdmin):
@@ -14,8 +17,21 @@ class OrderItemInline(admin.TabularInline):
     model = OrderItem
     extra = 0
     can_delete = False
-    fields = ("variant", "quantity", "list_price", "unit_price", "unit_cost",
-              "vat_amount", "approval_status", "high_discount_flag")
+    fields = (
+        "variant", "quantity", "list_price", "unit_price", "unit_cost",
+        "vat_amount", "approval_status", "high_discount_flag",
+    )
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+class PaymentInline(admin.TabularInline):
+    model = Payment
+    extra = 0
+    can_delete = False
+    fields = ("method", "status", "amount", "paid_at")
     readonly_fields = fields
 
     def has_add_permission(self, request, obj=None):
@@ -23,26 +39,32 @@ class OrderItemInline(admin.TabularInline):
 
 
 @admin.register(Order)
-class OrderAdmin(NoAddDeleteAdmin):  # orders come from the sales screen and checkout
+class OrderAdmin(NoAddDeleteAdmin):
+    """Orders come from the sales screen and checkout, not from this form."""
+
     list_display = ("order_number", "channel", "location", "customer", "status", "grand_total", "occurred_at")
     list_filter = ("channel", "status", "location")
     search_fields = ("order_number", "contact_phone", "contact_name")
-    readonly_fields = ("order_number", "channel", "location", "customer", "sold_by",
-                       "subtotal_ex_vat", "discount_total", "vat_total", "delivery_charge",
-                       "coupon_discount", "grand_total", "created_at")
+    readonly_fields = (
+        "order_number", "channel", "location", "customer", "sold_by",
+        "subtotal_ex_vat", "discount_total", "vat_total", "delivery_charge",
+        "coupon_discount", "grand_total", "created_at",
+    )
     inlines = [OrderItemInline, PaymentInline]
 
 
 @admin.register(OrderItem)
 class OrderItemAdmin(NoAddDeleteAdmin):
-    list_display = ("order", "variant", "quantity", "unit_price", "unit_cost",
-                    "discount_pct", "approval_status", "high_discount_flag")
+    list_display = (
+        "order", "variant", "quantity", "unit_price", "unit_cost",
+        "discount_pct", "approval_status", "high_discount_flag",
+    )
     list_filter = ("approval_status", "high_discount_flag", "order__location")
     search_fields = ("variant__sku", "order__order_number")
     actions = ["approve", "reject"]
 
     def has_change_permission(self, request, obj=None):
-        return False  # prices are snapshots; only the actions below change status
+        return False
 
     def has_approve_permission(self, request):
         return request.user.can_approve_discounts
@@ -80,8 +102,9 @@ class SalesReturnAdmin(admin.ModelAdmin):
         for item in formset.save(commit=False):
             is_new = item.pk is None
             item.save()
-            if is_new:  # put resellable items back, write off damaged ones
+            if is_new:
                 record_return(item, item.order_item.order.location, request.user)
+        formset.save_m2m()
 
 
 @admin.register(Invoice)
