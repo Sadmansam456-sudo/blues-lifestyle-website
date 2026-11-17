@@ -81,6 +81,10 @@ class Product(ActiveModel):
     name = models.CharField(max_length=160)
     category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name="products")
     description = models.TextField(blank=True)
+    style_keyword = models.CharField(
+        max_length=40, blank=True,
+        help_text="One word, such as Slim or Polo. First 3 letters go into the SKU. If blank, the first word of the description is used.",
+    )
     vat_rate = models.DecimalField(
         "VAT %", max_digits=5, decimal_places=2, default=Decimal("15.00"),
         validators=[MinValueValidator(Decimal("0")), MaxValueValidator(Decimal("100"))],
@@ -103,13 +107,25 @@ class Product(ActiveModel):
     def marketing_remaining(self):
         return self.marketing_budget - self.marketing_spent
 
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if kwargs.get("update_fields") is not None:
+            return
+        for variant in self.variants.all():
+            if variant.sku_overridden:
+                continue
+            new_sku = variant.build_sku()
+            if new_sku != variant.sku:
+                variant.sku = new_sku
+                variant.save()
+
     def __str__(self):
         return f"{self.supplier.code}-{self.product_code} {self.name}"
 
 
 class ProductImage(models.Model):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="images")
-    image = models.ImageField(upload_to="products/%Y/%m")  # needs Pillow
+    image = models.ImageField(upload_to="products/%Y/%m")
     sort_order = models.PositiveSmallIntegerField(default=0)
     is_primary = models.BooleanField(default=False)
 
@@ -123,7 +139,11 @@ class ProductVariant(ActiveModel):
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="variants")
     size = models.ForeignKey(Size, on_delete=models.PROTECT, related_name="+")
     color = models.ForeignKey(Color, on_delete=models.PROTECT, related_name="+")
-    sku = models.CharField(max_length=100, unique=True, editable=False)
+    sku = models.CharField(max_length=100, unique=True)
+    sku_overridden = models.BooleanField(
+        default=False,
+        help_text="True only after the owner replaced an auto SKU that clashed.",
+    )
     barcode = models.CharField(max_length=64, unique=True, null=True, blank=True)
     list_price = models.DecimalField("list price (excl. VAT)", **PRICE)
     cost_price = models.DecimalField(**PRICE)
@@ -135,12 +155,21 @@ class ProductVariant(ActiveModel):
         constraints = [models.UniqueConstraint(fields=["product", "size", "color"], name="uniq_product_size_color")]
 
     def build_sku(self):
-        """SUPPLIER-PRODUCT-SIZE-COLOR, e.g. RM-TS001-M-BLK."""
-        p = self.product
-        return f"{p.supplier.code}-{p.product_code}-{self.size.code}-{self.color.code}".upper()
+        from .sku import build_sku
+        return build_sku(self)
 
     def save(self, *args, **kwargs):
-        self.sku = self.build_sku()
+        if not self.sku_overridden or not self.sku:
+            self.sku = self.build_sku()
+        else:
+            self.sku = self.sku.strip().upper()
+        clash = ProductVariant.objects.filter(sku=self.sku)
+        if self.pk:
+            clash = clash.exclude(pk=self.pk)
+        if clash.exists():
+            raise ValidationError({
+                "sku": f"{self.sku} is already used. The owner must type a different SKU.",
+            })
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -192,11 +221,6 @@ class PriceRule(ActiveModel):
 
 
 def resolve_price(variant, *, channel=None, location=None, at=None):
-    """Price staff should charge now (excl. VAT) and the rule behind it.
-
-    Returns (price, rule_or_None). Highest priority wins; ties go to the
-    lower price. Online prices stay at list price unless a rule applies.
-    """
     at = at or timezone.now()
     rules = PriceRule.objects.filter(is_active=True, starts_at__lte=at, ends_at__gte=at).filter(
         Q(variant=variant) | Q(product=variant.product) | Q(category=variant.product.category)
@@ -212,8 +236,6 @@ def resolve_price(variant, *, channel=None, location=None, at=None):
 
 
 class Coupon(ActiveModel):
-    """Created by the Owner only. Mainly for online orders (planned for v1.1)."""
-
     class Kind(models.TextChoices):
         PERCENT = "percent", "Percent off"
         FIXED = "fixed", "Fixed amount off"
@@ -243,7 +265,6 @@ class Coupon(ActiveModel):
 
 
 def set_marketing_budget(*, user, amount, product=None, location=None):
-    """Owner only. Staff can see the remaining budget but cannot raise or lower it."""
     if not getattr(user, "can_set_budgets", False):
         raise PermissionError("Only the Owner can change a marketing budget.")
     amount = money(amount)
@@ -261,12 +282,6 @@ def set_marketing_budget(*, user, amount, product=None, location=None):
 
 
 class MarketingSpend(models.Model):
-    """One manual spend against a product budget or a pop-up event budget.
-
-    Rows are not edited. A mistake is corrected with a negative amount, and only the Owner can post that.
-    Product.marketing_spent and Location.event_marketing_spent are caches of these rows.
-    """
-
     product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.PROTECT, related_name="marketing_spends")
     location = models.ForeignKey(
         "inventory.Location", null=True, blank=True, on_delete=models.PROTECT, related_name="marketing_spends",
@@ -310,7 +325,6 @@ class MarketingSpend(models.Model):
 
 
 def record_marketing_spend(*, user, amount, product=None, location=None, note=""):
-    """Staff may record a spend. Only the Owner may post a negative (reversing) amount."""
     if not getattr(user, "can_record_marketing_spend", False):
         raise PermissionError("You cannot record marketing spend.")
     amount = money(amount)
