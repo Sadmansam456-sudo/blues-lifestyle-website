@@ -149,25 +149,24 @@ class Command(BaseCommand):
             product = Product.objects.get(supplier=supplier, product_code=self._cell(row, "product_code").upper())
             size = Size.objects.get(code=self._cell(row, "size_code").upper())
             color = Color.objects.get(code=self._cell(row, "color_code").upper())
-            variant, _ = ProductVariant.objects.update_or_create(
-                product=product,
-                size=size,
-                color=color,
-                defaults={
-                    "list_price": _dec(self._cell(row, "list_price")),
-                    "cost_price": _dec(self._cell(row, "cost_price")),
-                    "sku": "",  # rebuilt unless the row gives one
-                },
-            )
+            variant = ProductVariant.objects.filter(product=product, size=size, color=color).first()
+            if variant is None:
+                variant = ProductVariant(
+                    product=product, size=size, color=color,
+                    list_price=_dec(self._cell(row, "list_price")),
+                    cost_price=_dec(self._cell(row, "cost_price")),
+                )
+            else:
+                variant.list_price = _dec(self._cell(row, "list_price"))
+                variant.cost_price = _dec(self._cell(row, "cost_price"))
             custom = self._cell(row, "sku").upper()
             if custom:
                 variant.sku = custom
                 variant.sku_overridden = True
-                variant.save()
             else:
                 variant.sku_overridden = False
                 variant.sku = ""
-                variant.save()
+            variant.save()
             n += 1
         return n
 
