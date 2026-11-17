@@ -9,7 +9,7 @@ from .models import (
     StockTransfer,
     StockTransferItem,
 )
-from .services import InsufficientStock, receive_transfer, send_transfer
+from .services import InsufficientStock, receive_purchase_order, receive_transfer, send_transfer
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
@@ -27,6 +27,7 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 class LocationAdmin(admin.ModelAdmin):
     list_display = ("code", "name", "location_type", "event_start", "event_end", "is_active")
     list_filter = ("location_type", "is_active")
+    readonly_fields = ("event_marketing_spent",)
 
 
 @admin.register(StockLevel)
@@ -86,6 +87,8 @@ class StockTransferAdmin(admin.ModelAdmin):
 class PurchaseOrderItemInline(admin.TabularInline):
     model = PurchaseOrderItem
     extra = 1
+    fields = ("variant", "quantity_ordered", "unit_cost", "quantity_received")
+    readonly_fields = ("quantity_received",)
 
 
 @admin.register(PurchaseOrder)
@@ -93,8 +96,35 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
     list_display = ("po_number", "supplier", "location", "status", "ordered_at")
     list_filter = ("status", "supplier")
     inlines = [PurchaseOrderItemInline]
+    readonly_fields = ("status", "created_by")
+    actions = ["receive_remaining"]
 
     def save_model(self, request, obj, form, change):
         if not change:
             obj.created_by = request.user
+            if not obj.status:
+                obj.status = PurchaseOrder.Status.DRAFT
         super().save_model(request, obj, form, change)
+
+    @admin.action(description="Receive remaining quantities into stock")
+    def receive_remaining(self, request, queryset):
+        done = 0
+        for po in queryset.exclude(status=PurchaseOrder.Status.CANCELLED):
+            received = {}
+            for item in po.items.all():
+                left = item.quantity_ordered - item.quantity_received
+                if left > 0:
+                    received[item.id] = left
+            if not received:
+                continue
+            try:
+                receive_purchase_order(po, received, request.user)
+                done += 1
+            except ValueError as exc:
+                self.message_user(request, str(exc), messages.ERROR)
+        if done:
+            self.message_user(request, f"Received stock for {done} purchase order(s). Check Stock levels.")
+        elif not queryset.exists():
+            self.message_user(request, "Nothing selected.", messages.WARNING)
+        else:
+            self.message_user(request, "Nothing left to receive.", messages.WARNING)

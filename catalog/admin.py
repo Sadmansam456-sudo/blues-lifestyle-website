@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.db.models import Sum
 
 from .models import (
     Category,
@@ -50,10 +51,20 @@ class ColorAdmin(admin.ModelAdmin):
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
-    list_display = ("name", "supplier", "product_code", "vat_rate", "marketing_budget", "is_published", "is_active")
+    list_display = ("name", "supplier", "product_code", "vat_rate", "marketing_budget", "marketing_spent", "is_published", "is_active")
     list_filter = ("supplier", "category", "is_published", "is_active")
     search_fields = ("name", "product_code")
+    readonly_fields = ("marketing_spent",)
     inlines = [ProductVariantInline, ProductImageInline]
+    actions = ["rebuild_marketing_spent"]
+
+    @admin.action(description="Rebuild marketing spent from the spend log")
+    def rebuild_marketing_spent(self, request, queryset):
+        for product in queryset:
+            total = product.marketingspend_set.aggregate(total=Sum("amount"))["total"] or 0
+            product.marketing_spent = total
+            product.save(update_fields=["marketing_spent", "updated_at"])
+        self.message_user(request, f"Rebuilt marketing spent for {queryset.count()} product(s).")
 
 
 @admin.register(ProductVariant)
@@ -80,3 +91,8 @@ class CouponAdmin(admin.ModelAdmin):
 class MarketingSpendAdmin(admin.ModelAdmin):
     list_display = ("product", "location", "amount", "note", "recorded_by", "created_at")
     list_filter = ("created_at",)
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.recorded_by = request.user
+        super().save_model(request, obj, form, change)
