@@ -61,7 +61,7 @@ class ProductAdmin(admin.ModelAdmin):
     @admin.action(description="Rebuild marketing spent from the spend log")
     def rebuild_marketing_spent(self, request, queryset):
         for product in queryset:
-            total = product.marketingspend_set.aggregate(total=Sum("amount"))["total"] or 0
+            total = product.marketing_spends.aggregate(total=Sum("amount"))["total"] or 0
             product.marketing_spent = total
             product.save(update_fields=["marketing_spent", "updated_at"])
         self.message_user(request, f"Rebuilt marketing spent for {queryset.count()} product(s).")
@@ -69,10 +69,28 @@ class ProductAdmin(admin.ModelAdmin):
 
 @admin.register(ProductVariant)
 class ProductVariantAdmin(admin.ModelAdmin):
-    list_display = ("sku", "product", "size", "color", "list_price", "cost_price", "is_active")
-    list_filter = ("size", "color", "is_active")
+    list_display = ("sku", "product", "size", "color", "list_price", "cost_price", "sku_overridden", "is_active")
+    list_filter = ("size", "color", "is_active", "sku_overridden")
     search_fields = ("sku", "product__name")
-    readonly_fields = ("sku",)
+
+    def get_readonly_fields(self, request, obj=None):
+        owner = request.user.is_superuser or getattr(request.user, "role", "") == "owner"
+        clash = False
+        if obj is not None:
+            proposed = obj.build_sku()
+            clash = (
+                ProductVariant.objects.filter(sku__in={proposed, obj.sku})
+                .exclude(pk=obj.pk)
+                .exists()
+            )
+        if owner and (clash or obj and obj.sku_overridden):
+            return ("sku_overridden",)
+        return ("sku", "sku_overridden")
+
+    def save_model(self, request, obj, form, change):
+        if "sku" in getattr(form, "changed_data", []) and obj.sku != obj.build_sku():
+            obj.sku_overridden = True
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(PriceRule)
