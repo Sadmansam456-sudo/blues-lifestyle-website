@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
-from django.db import models
+from django.db import IntegrityError, models
 from django.db.models import Q
 from django.utils import timezone
 
@@ -36,6 +36,26 @@ class Supplier(ActiveModel):
     phone = models.CharField(max_length=30, blank=True)
     notes = models.TextField(blank=True)
 
+    def clean(self):
+        self._reject_locked_code_change()
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None or "code" in update_fields:
+            self._reject_locked_code_change()
+        super().save(*args, **kwargs)
+
+    def code_is_locked(self):
+        return bool(self.pk) and ProductVariant.objects.filter(product__supplier_id=self.pk).exists()
+
+    def _reject_locked_code_change(self):
+        if not self.code_is_locked():
+            return
+        old = Supplier.objects.filter(pk=self.pk).values_list("code", flat=True).first()
+        new = (self.code or "").strip().upper()
+        if old and old != new:
+            raise ValidationError({"code": "This supplier code is already used in a SKU and cannot change."})
+
     def __str__(self):
         return f"{self.code} - {self.name}"
 
@@ -59,6 +79,26 @@ class Size(models.Model):
     class Meta:
         ordering = ["sort_order", "code"]
 
+    def clean(self):
+        self._reject_locked_code_change()
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None or "code" in update_fields:
+            self._reject_locked_code_change()
+        super().save(*args, **kwargs)
+
+    def code_is_locked(self):
+        return bool(self.pk) and ProductVariant.objects.filter(size_id=self.pk).exists()
+
+    def _reject_locked_code_change(self):
+        if not self.code_is_locked():
+            return
+        old = Size.objects.filter(pk=self.pk).values_list("code", flat=True).first()
+        new = (self.code or "").strip().upper()
+        if old and old != new:
+            raise ValidationError({"code": "This size code is already used in a SKU and cannot change."})
+
     def __str__(self):
         return self.label
 
@@ -70,6 +110,26 @@ class Color(models.Model):
 
     class Meta:
         ordering = ["label"]
+
+    def clean(self):
+        self._reject_locked_code_change()
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        if update_fields is None or "code" in update_fields:
+            self._reject_locked_code_change()
+        super().save(*args, **kwargs)
+
+    def code_is_locked(self):
+        return bool(self.pk) and ProductVariant.objects.filter(color_id=self.pk).exists()
+
+    def _reject_locked_code_change(self):
+        if not self.code_is_locked():
+            return
+        old = Color.objects.filter(pk=self.pk).values_list("code", flat=True).first()
+        new = (self.code or "").strip().upper()
+        if old and old != new:
+            raise ValidationError({"code": "This colour code is already used in a SKU and cannot change."})
 
     def __str__(self):
         return self.label
@@ -83,7 +143,7 @@ class Product(ActiveModel):
     description = models.TextField(blank=True)
     style_keyword = models.CharField(
         max_length=40, blank=True,
-        help_text="One word, such as Slim or Polo. First 3 letters go into the SKU. If blank, the first word of the description is used.",
+        help_text="Optional style note, such as Slim or Polo. Not used in the SKU.",
     )
     vat_rate = models.DecimalField(
         "VAT %", max_digits=5, decimal_places=2, default=Decimal("15.00"),
@@ -102,22 +162,33 @@ class Product(ActiveModel):
     def clean(self):
         if self.is_published and self.pk and not self.images.exists():
             raise ValidationError({"is_published": "Add at least one image before publishing online."})
+        self._reject_locked_code_change()
 
     @property
     def marketing_remaining(self):
         return self.marketing_budget - self.marketing_spent
 
-    def save(self, *args, **kwargs):
-        super().save(*args, **kwargs)
-        if kwargs.get("update_fields") is not None:
+    def codes_are_locked(self):
+        return bool(self.pk) and self.variants.exists()
+
+    def _reject_locked_code_change(self):
+        if not self.codes_are_locked():
             return
-        for variant in self.variants.all():
-            if variant.sku_overridden:
-                continue
-            new_sku = variant.build_sku()
-            if new_sku != variant.sku:
-                variant.sku = new_sku
-                variant.save()
+        old_code, old_supplier = Product.objects.filter(pk=self.pk).values_list("product_code", "supplier_id").first()
+        new_code = (self.product_code or "").strip().upper()
+        if old_code != new_code:
+            raise ValidationError({"product_code": "This product code is already used in a SKU and cannot change."})
+        if old_supplier != self.supplier_id:
+            raise ValidationError({"supplier": "This product already has a SKU, so its supplier cannot change."})
+
+    def save(self, *args, **kwargs):
+        update_fields = kwargs.get("update_fields")
+        touches_code = update_fields is None or any(
+            name in update_fields for name in ("product_code", "supplier", "supplier_id")
+        )
+        if touches_code:
+            self._reject_locked_code_change()
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.supplier.code}-{self.product_code} {self.name}"
@@ -139,10 +210,10 @@ class ProductVariant(ActiveModel):
     product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="variants")
     size = models.ForeignKey(Size, on_delete=models.PROTECT, related_name="+")
     color = models.ForeignKey(Color, on_delete=models.PROTECT, related_name="+")
-    sku = models.CharField(max_length=100, unique=True)
+    sku = models.CharField(max_length=100, unique=True, editable=False)
     sku_overridden = models.BooleanField(
         default=False,
-        help_text="True only after the owner replaced an auto SKU that clashed.",
+        help_text="Legacy flag for a SKU typed by hand before codes were locked. New SKUs leave this off.",
     )
     barcode = models.CharField(max_length=64, unique=True, null=True, blank=True)
     list_price = models.DecimalField("list price (excl. VAT)", **PRICE)
@@ -158,19 +229,52 @@ class ProductVariant(ActiveModel):
         from .sku import build_sku
         return build_sku(self)
 
+    def clean(self):
+        errors = self._identity_errors()
+        if errors:
+            raise ValidationError(errors)
+
+    def _identity_errors(self):
+        if not self.pk:
+            return {}
+        old = (
+            ProductVariant.objects.filter(pk=self.pk)
+            .values("size_id", "color_id", "product_id")
+            .first()
+        )
+        if not old:
+            return {}
+        errors = {}
+        if self.size_id != old["size_id"]:
+            errors["size"] = "Size cannot change once the SKU exists."
+        if self.color_id != old["color_id"]:
+            errors["color"] = "Colour cannot change once the SKU exists."
+        if self.product_id != old["product_id"]:
+            errors["product"] = "Product cannot change once the SKU exists."
+        return errors
+
     def save(self, *args, **kwargs):
-        if not self.sku_overridden or not self.sku:
+        errors = self._identity_errors()
+        if errors:
+            raise ValidationError(errors)
+        if self._state.adding:
             self.sku = self.build_sku()
+            self.sku_overridden = False
         else:
-            self.sku = self.sku.strip().upper()
-        clash = ProductVariant.objects.filter(sku=self.sku)
-        if self.pk:
-            clash = clash.exclude(pk=self.pk)
-        if clash.exists():
-            raise ValidationError({
-                "sku": f"{self.sku} is already used. The owner must type a different SKU.",
-            })
-        super().save(*args, **kwargs)
+            stored = (
+                ProductVariant.objects.filter(pk=self.pk)
+                .values("sku", "sku_overridden")
+                .first()
+            )
+            if stored:
+                self.sku = stored["sku"]
+                self.sku_overridden = stored["sku_overridden"]
+        try:
+            super().save(*args, **kwargs)
+        except IntegrityError as exc:
+            if "sku" in str(exc).lower():
+                raise ValidationError({"sku": f"{self.sku} is already used."}) from exc
+            raise
 
     def __str__(self):
         return self.sku

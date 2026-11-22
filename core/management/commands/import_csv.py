@@ -159,13 +159,13 @@ class Command(BaseCommand):
             else:
                 variant.list_price = _dec(self._cell(row, "list_price"))
                 variant.cost_price = _dec(self._cell(row, "cost_price"))
+            expected = f"{supplier.code}-{product.product_code}-{size.code}-{color.code}".upper()
             custom = self._cell(row, "sku").upper()
-            if custom:
-                variant.sku = custom
-                variant.sku_overridden = True
-            else:
-                variant.sku_overridden = False
-                variant.sku = ""
+            if custom and custom != expected:
+                raise CommandError(
+                    f"SKU {custom} does not match {expected}. "
+                    "Leave sku blank. It is built from the codes and cannot be typed."
+                )
             variant.save()
             n += 1
         return n

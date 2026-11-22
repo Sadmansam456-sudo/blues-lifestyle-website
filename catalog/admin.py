@@ -1,5 +1,6 @@
 from django.contrib import admin
 from django.db.models import Sum
+from django import forms
 
 from .models import (
     Category,
@@ -20,8 +21,22 @@ class ProductImageInline(admin.TabularInline):
     extra = 1
 
 
+class ProductVariantForm(forms.ModelForm):
+    class Meta:
+        model = ProductVariant
+        fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if getattr(self.instance, "pk", None):
+            for name in ("size", "color", "product"):
+                if name in self.fields:
+                    self.fields[name].disabled = True
+
+
 class ProductVariantInline(admin.TabularInline):
     model = ProductVariant
+    form = ProductVariantForm
     extra = 1
     fields = ("size", "color", "list_price", "cost_price", "sku", "reorder_level", "is_active")
     readonly_fields = ("sku",)
@@ -31,6 +46,11 @@ class ProductVariantInline(admin.TabularInline):
 class SupplierAdmin(admin.ModelAdmin):
     list_display = ("code", "name", "phone", "is_active")
     search_fields = ("code", "name")
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj and obj.code_is_locked():
+            return ("code",)
+        return ()
 
 
 @admin.register(Category)
@@ -43,10 +63,20 @@ class SizeAdmin(admin.ModelAdmin):
     list_display = ("code", "label", "sort_order")
     ordering = ("sort_order", "code")
 
+    def get_readonly_fields(self, request, obj=None):
+        if obj and obj.code_is_locked():
+            return ("code",)
+        return ()
+
 
 @admin.register(Color)
 class ColorAdmin(admin.ModelAdmin):
     list_display = ("code", "label", "hex_value")
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj and obj.code_is_locked():
+            return ("code",)
+        return ()
 
 
 @admin.register(Product)
@@ -57,6 +87,12 @@ class ProductAdmin(admin.ModelAdmin):
     readonly_fields = ("marketing_spent",)
     inlines = [ProductVariantInline, ProductImageInline]
     actions = ["rebuild_marketing_spent"]
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = list(super().get_readonly_fields(request, obj))
+        if obj and obj.codes_are_locked():
+            fields.extend(["product_code", "supplier"])
+        return fields
 
     @admin.action(description="Rebuild marketing spent from the spend log")
     def rebuild_marketing_spent(self, request, queryset):
@@ -69,28 +105,11 @@ class ProductAdmin(admin.ModelAdmin):
 
 @admin.register(ProductVariant)
 class ProductVariantAdmin(admin.ModelAdmin):
+    form = ProductVariantForm
     list_display = ("sku", "product", "size", "color", "list_price", "cost_price", "sku_overridden", "is_active")
     list_filter = ("size", "color", "is_active", "sku_overridden")
     search_fields = ("sku", "product__name")
-
-    def get_readonly_fields(self, request, obj=None):
-        owner = request.user.is_superuser or getattr(request.user, "role", "") == "owner"
-        clash = False
-        if obj is not None:
-            proposed = obj.build_sku()
-            clash = (
-                ProductVariant.objects.filter(sku__in={proposed, obj.sku})
-                .exclude(pk=obj.pk)
-                .exists()
-            )
-        if owner and (clash or obj and obj.sku_overridden):
-            return ("sku_overridden",)
-        return ("sku", "sku_overridden")
-
-    def save_model(self, request, obj, form, change):
-        if "sku" in getattr(form, "changed_data", []) and obj.sku != obj.build_sku():
-            obj.sku_overridden = True
-        super().save_model(request, obj, form, change)
+    readonly_fields = ("sku", "sku_overridden")
 
 
 @admin.register(PriceRule)

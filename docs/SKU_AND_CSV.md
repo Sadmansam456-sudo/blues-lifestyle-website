@@ -2,41 +2,38 @@
 
 ## SKU
 
-Each variant gets a code from the first 3 letters or digits of:
+Each variant gets one code, built once from four codes:
 
-1. Supplier code
-2. Product name
-3. Style keyword (or the first word of the description, or the product code)
-4. Colour label
-5. Size label
+`SUPPLIER-PRODUCT-SIZE-COLOR`
 
-Size is included so Medium and Large of the same colour do not share one SKU.
+Example: supplier `RM`, product `TS001`, size `M`, colour `BLK`
 
-Example: supplier `BLU`, name `Lifestyle Tee`, style `Slim`, colour `Black`, size `Medium`
+`RM-TS001-M-BLK`
 
-`BLU-LIF-SLI-BLA-MED`
+Labels (Medium, Black, the product name) are not part of the SKU. A style keyword is a note only.
 
-The code is filled in when the variant is saved. Staff cannot type over it.
+The SKU is filled in when the variant is first saved. It does not change after that, and staff cannot type over it.
 
-If that code is already used by another variant, saving is refused. The **owner** then opens that variant and types a different SKU. That sets `sku_overridden`, and later edits of the product name will not replace it.
+Once a variant exists, these cannot change either:
 
-After you pull this change, rebuild SKUs you already entered:
+- the supplier code
+- the product code, and which supplier the product belongs to
+- the size code
+- the colour code
+
+Labels, prices, and the style note can still change.
+
+A SKU that was typed by hand before this rule (`sku_overridden`) is left as it is. New variants do not use that flag.
+
+After you pull, apply the migration. It rewrites SKUs that were not typed by hand into the four-code form:
 
 ```powershell
 python manage.py migrate
-python manage.py shell
-```
-
-```python
-from catalog.models import ProductVariant
-for v in ProductVariant.objects.filter(sku_overridden=False):
-    v.save()
-exit()
 ```
 
 ## CSV import
 
-Put files outside Git. Header row required. Then:
+Put files outside Git. Header row required. Save the file as CSV UTF-8 so a mobile number keeps its leading zero. Then:
 
 ```powershell
 python manage.py import_csv suppliers suppliers.csv
@@ -62,8 +59,10 @@ Import in that order. Variants need the supplier, product, size, and colour to e
 | variants | supplier_code, product_code, size_code, color_code, list_price, cost_price, sku |
 | customers | mobile, name |
 
-Leave `sku` blank to auto-build it. Fill `sku` only when the auto code would clash.
+Leave `sku` blank. If you fill it, it must already equal `SUPPLIER-PRODUCT-SIZE-COLOR`, or the row is refused.
 
 Customer mobiles are normalised toward `01XXXXXXXXX`.
 
 This import does **not** load stock. Stock still goes in through a purchase order and **Receive remaining quantities into stock**.
+
+Importing the same codes again updates names and prices. It does not change a code that is already used in a SKU, and it does not change an existing SKU.
