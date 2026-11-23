@@ -2,6 +2,10 @@ from django.contrib import admin
 from django.db.models import Sum
 from django import forms
 
+def is_owner(request):
+    return request.user.is_superuser or getattr(request.user, "is_owner", False)
+
+
 from .models import (
     Category,
     Color,
@@ -81,7 +85,7 @@ class ColorAdmin(admin.ModelAdmin):
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
-    list_display = ("name", "supplier", "product_code", "vat_rate", "marketing_budget", "marketing_spent", "is_published", "is_active")
+    list_display = ("name", "supplier", "product_code", "vat_rate", "marketing_budget", "marketing_spent", "packaging_cost", "is_published", "is_active")
     list_filter = ("supplier", "category", "is_published", "is_active")
     search_fields = ("name", "product_code")
     readonly_fields = ("marketing_spent",)

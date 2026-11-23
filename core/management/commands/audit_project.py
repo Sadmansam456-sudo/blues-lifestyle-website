@@ -312,7 +312,7 @@ class Command(BaseCommand):
             a_ok = b_ok = bad = 0
             bad_ids = []
             for o in Order.objects.all().iterator():
-                base = o.subtotal_ex_vat + o.vat_total + o.delivery_charge + o.packing_cost + o.other_fees
+                base = o.subtotal_ex_vat + o.vat_total + o.delivery_charge + o.other_fees
                 a = base - o.coupon_discount
                 b = a - o.discount_total
                 ma, mb = abs(a - o.grand_total) <= TOL, abs(b - o.grand_total) <= TOL
@@ -322,7 +322,7 @@ class Command(BaseCommand):
                     bad += 1
                     bad_ids.append(o.pk)
             r.add("FAIL" if bad else ("INFO" if not Order.objects.exists() else "OK"), f"Orders whose grand_total fits neither formula: {bad}. "
-                  f"Formula A (no discount_total deducted) fits {a_ok}, formula B (deducts it) fits {b_ok}. Tell me which is intended.", bad_ids)
+                  f"Formula A (packaging excluded; no discount_total deducted) fits {a_ok}, formula B (also deducts discount_total) fits {b_ok}.", bad_ids)
             vat_bad = [i.pk for i in Item.objects.all().iterator() if abs((i.unit_price * i.quantity * i.vat_rate / 100) - i.vat_amount) > TOL * max(1, i.quantity)]
             r.add("WARN" if vat_bad else "OK", f"Items whose vat_amount differs from unit_price x qty x rate: {len(vat_bad)} (ignore if VAT is rounded per order)", vat_bad)
             below = Item.objects.filter(unit_price__lt=F("unit_cost")).exclude(approval_status__in=["pending", "approved", "not_approved"]).values_list("pk", flat=True)

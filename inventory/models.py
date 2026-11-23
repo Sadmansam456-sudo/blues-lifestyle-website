@@ -65,7 +65,10 @@ class StockLevel(TimeStampedModel):
     def __str__(self):
         return f"{self.variant} at {self.location}: {self.quantity}"
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["variant", "location"], name="uniq_stock_variant_location")]
+        constraints = [
+            models.UniqueConstraint(fields=["variant", "location"], name="uniq_stock_variant_location"),
+            check_constraint(models.Q(quantity__gte=0), "stock_level_not_negative"),
+        ]
 
 
 class ImmutableQuerySet(models.QuerySet):

@@ -24,8 +24,10 @@ def event_report(location):
     Inventory back   = cost of TRANSFER_OUT movements (quantity is negative, so cost is flipped).
     Still here       = current StockLevel x each variant's cost price.
     Sold COGS        = order-item cost at this location, minus resellable returns.
-    Inventory profit = sales ex-VAT minus sold COGS.
-    Total profit     = inventory profit minus setup, marketing spent, packing and other fees.
+    Inventory profit = sales excluding VAT minus sold COGS.
+    Total profit = inventory profit minus setup, marketing, packaging, other fees,
+    actual courier cost, courier processing fees, and bKash fees. Customer delivery
+    charges are reported separately and are not counted as courier expense.
     New customers    = people whose first purchase was here, plus guest phones on those orders.
     """
     from crm.models import Customer
@@ -70,12 +72,21 @@ def event_report(location):
 
     fees = Order.objects.filter(location=location).exclude(status=Order.Status.CANCELLED).aggregate(
         packing=Sum("packing_cost"), other=Sum("other_fees"),
+        courier=Sum("delivery__courier_cost"), courier_processing=Sum("delivery__courier_processing_fee"),
+        delivery_charge=Sum("delivery_charge"),
     )
     packing = money(fees["packing"] or ZERO)
     other = money(fees["other"] or ZERO)
+    courier = money(fees["courier"] or ZERO)
+    courier_processing = money(fees["courier_processing"] or ZERO)
+    delivery_charge_collected = money(fees["delivery_charge"] or ZERO)
+    from sales.models import Payment
+    bkash_fees = money(Payment.objects.filter(order__location=location, method=Payment.Method.BKASH)
+                       .exclude(order__status=Order.Status.CANCELLED).aggregate(total=Sum("fee_amount"))["total"] or ZERO)
     setup = money(location.event_setup_cost or ZERO)
     marketing = money(location.event_marketing_spent or ZERO)
-    total_profit = money(inventory_profit - setup - marketing - packing - other)
+    total_profit = money(inventory_profit + delivery_charge_collected - setup - marketing - packing - other
+                         - courier - courier_processing - bkash_fees)
 
     new_customers = []
     for customer in Customer.objects.new_at(location).order_by("name", "mobile"):
@@ -106,6 +117,10 @@ def event_report(location):
         "inventory_profit": inventory_profit,
         "packing_cost": packing,
         "other_fees": other,
+        "delivery_charge_collected": delivery_charge_collected,
+        "courier_cost": courier,
+        "courier_processing_fee": courier_processing,
+        "bkash_fees": bkash_fees,
         "total_profit": total_profit,
         "new_customer_count": len(new_customers),
         "new_customers": new_customers,

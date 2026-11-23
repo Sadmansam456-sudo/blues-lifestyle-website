@@ -55,11 +55,13 @@ Import in that order. Variants need the supplier, product, size, and colour to e
 | sizes | code, label, sort_order |
 | colors | code, label, hex_value |
 | locations | code, name, location_type (`outlet`, `warehouse`, or `popup`) |
-| products | supplier_code, product_code, name, category, description, style_keyword, vat_rate, marketing_budget |
+| products | supplier_code, product_code, name, category, description, style_keyword, vat_rate, marketing_budget, packaging_cost |
 | variants | supplier_code, product_code, size_code, color_code, list_price, cost_price, sku |
 | customers | mobile, name |
 
 Leave `sku` blank. If you fill it, it must already equal `SUPPLIER-PRODUCT-SIZE-COLOR`, or the row is refused.
+
+`packaging_cost` is the business packaging expense per unit sold; it is not charged separately to customers. Leave it blank or `0` when none.
 
 Customer mobiles are normalised toward `01XXXXXXXXX`.
 

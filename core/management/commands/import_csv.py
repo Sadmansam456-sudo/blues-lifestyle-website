@@ -136,6 +136,7 @@ class Command(BaseCommand):
                     "style_keyword": self._cell(row, "style_keyword", "style"),
                     "vat_rate": _dec(self._cell(row, "vat_rate"), "15"),
                     "marketing_budget": _dec(self._cell(row, "marketing_budget"), "0"),
+                    "packaging_cost": _dec(self._cell(row, "packaging_cost"), "0"),
                 },
             )
             n += 1

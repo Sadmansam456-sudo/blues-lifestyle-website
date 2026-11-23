@@ -42,7 +42,7 @@ class Order(TimeStampedModel):
     discount_total = models.DecimalField(**MONEY)
     vat_total = models.DecimalField(**MONEY)
     delivery_charge = models.DecimalField(**MONEY)
-    packing_cost = models.DecimalField(**MONEY, help_text="Manual. Included in the order total and in event profit.")
+    packing_cost = models.DecimalField(**MONEY, help_text="Packaging business expense; excluded from the customer total.")
     other_fees = models.DecimalField(**MONEY, help_text="Manual. Bags, extras, anything that is not product cost.")
     coupon_discount = models.DecimalField(**MONEY)
     grand_total = models.DecimalField(**MONEY)
@@ -75,18 +75,20 @@ class Order(TimeStampedModel):
         )
 
     def recalculate(self, save=True):
-        """Totals from the items. Coupon VAT treatment still to confirm (coupons are planned for v1.1)."""
+        """Totals from item snapshots; VAT is deferred for v1."""
         items = list(self.items.all())
         self.subtotal_ex_vat = sum((i.line_subtotal for i in items), ZERO)
-        self.vat_total = sum((i.vat_amount for i in items), ZERO)
+        self.packing_cost = money(sum((i.unit_packing_cost * i.quantity for i in items), ZERO))
+        # VAT is deferred for v1; retain the per-item rate fields for future activation.
+        self.vat_total = ZERO
         self.discount_total = sum((i.discount_amount for i in items), ZERO)
         self.grand_total = money(
             self.subtotal_ex_vat + self.vat_total + self.delivery_charge
-            + self.packing_cost + self.other_fees - self.coupon_discount
+            + self.other_fees - self.coupon_discount
         )
         if save:
             self.save(update_fields=[
-                "subtotal_ex_vat", "vat_total", "discount_total", "grand_total", "updated_at",
+                "subtotal_ex_vat", "packing_cost", "vat_total", "discount_total", "grand_total", "updated_at",
             ])
 
     def __str__(self):
@@ -111,6 +113,8 @@ class OrderItem(models.Model):
                                          help_text="List price after any sale/clearance/event rule.")
     unit_price = models.DecimalField(max_digits=12, decimal_places=2, help_text="Price actually charged, excl. VAT.")
     unit_cost = models.DecimalField(max_digits=12, decimal_places=2)
+    unit_packing_cost = models.DecimalField(max_digits=12, decimal_places=2, default=ZERO,
+                                            help_text="Packaging expense per item; excluded from the customer total.")
     vat_rate = models.DecimalField(max_digits=5, decimal_places=2)
     vat_amount = models.DecimalField(max_digits=12, decimal_places=2, default=ZERO, editable=False)
     price_rule = models.ForeignKey("catalog.PriceRule", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
@@ -131,7 +135,8 @@ class OrderItem(models.Model):
         return cls(
             order=order, variant=variant, quantity=quantity, list_price=variant.list_price,
             expected_price=expected, unit_price=expected if unit_price is None else Decimal(str(unit_price)),
-            unit_cost=variant.cost_price, vat_rate=variant.product.vat_rate,
+            unit_cost=variant.cost_price, unit_packing_cost=variant.product.packaging_cost,
+            vat_rate=variant.product.vat_rate,
             price_rule=rule, discount_reason=discount_reason,
         )
 
@@ -155,7 +160,8 @@ class OrderItem(models.Model):
         return self.unit_price < self.unit_cost
 
     def _apply_rules(self):
-        self.vat_amount = money(self.unit_price * self.quantity * self.vat_rate / Decimal("100"))
+        # VAT is deferred for v1; preserve the rate/snapshot fields for a later version.
+        self.vat_amount = ZERO
         if not self._state.adding:
             return
         # Only a price the staff member lowered below what the rules expected needs review.
@@ -166,6 +172,8 @@ class OrderItem(models.Model):
         self.high_discount_flag = staff_lowered and self.discount_percent > threshold
 
     def save(self, *args, **kwargs):
+        if not self._state.adding and Invoice.objects.filter(order_id=self.order_id).exists():
+            raise ValidationError("Order items cannot be changed after an invoice is issued.")
         self._apply_rules()
         super().save(*args, **kwargs)
 
@@ -196,14 +204,49 @@ class Payment(TimeStampedModel):
     order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="payments")
     method = models.CharField(max_length=10, choices=Method.choices)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
-    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    amount = models.DecimalField(max_digits=12, decimal_places=2,
+                                 help_text="Net amount received. bKash fees are tracked separately as a business expense.")
     bkash_payment_id = models.CharField(max_length=64, blank=True)
-    bkash_trx_id = models.CharField(max_length=64, blank=True)
+    bkash_trx_id = models.CharField(max_length=64, null=True, blank=True, unique=True)
+    fee_amount = models.DecimalField(max_digits=12, decimal_places=2, default=ZERO,
+                                    help_text="Business expense. Record the bKash fee; not charged to the customer.")
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name="recorded_payments")
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name="updated_payments")
     paid_at = models.DateTimeField(null=True, blank=True)
 
+    @property
+    def customer_payment_amount(self):
+        """Gross customer-paid amount; the recorded amount is net of bKash fee."""
+        return money(self.amount + self.fee_amount)
+
+    def save(self, *args, **kwargs):
+        self.bkash_trx_id = (self.bkash_trx_id or "").strip() or None
+        if self.method != self.Method.BKASH:
+            self.fee_amount = ZERO
+        if self.fee_amount < ZERO:
+            raise ValidationError({"fee_amount": "A payment fee cannot be negative."})
+        if self.status == self.Status.PAID and self.paid_at is None:
+            self.paid_at = timezone.now()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.get_method_display()} {self.amount} ({self.get_status_display()})"
+
+
+class PaymentEditLog(models.Model):
+    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name="edit_logs")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="payment_edit_logs")
+    action = models.CharField(max_length=12, choices=(("created", "Created"), ("edited", "Edited")))
+    changes = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["bkash_trx_id"], condition=~models.Q(bkash_trx_id=""),
-                                               name="uniq_bkash_trx_id")]
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.action} payment {self.payment_id} by {self.user}"
 
 
 class PathaoCity(models.Model):
@@ -248,8 +291,12 @@ class Delivery(TimeStampedModel):
     pathao_city_id = models.PositiveIntegerField(null=True, blank=True)
     pathao_zone_id = models.PositiveIntegerField(null=True, blank=True)
     pathao_area_id = models.PositiveIntegerField(null=True, blank=True)
-    charge = models.DecimalField(**MONEY)
-    consignment_id = models.CharField(max_length=64, blank=True, help_text="Entered by hand in v1.")
+    charge = models.DecimalField(**MONEY, help_text="Customer delivery charge; intended to come from Pathao API.")
+    courier_cost = models.DecimalField(max_digits=12, decimal_places=2, default=ZERO,
+                                       help_text="Actual courier expense entered from Pathao settlement.")
+    courier_processing_fee = models.DecimalField(max_digits=12, decimal_places=2, default=ZERO,
+                                                 help_text="Courier processing fee paid by the business.")
+    consignment_id = models.CharField(max_length=64, blank=True, help_text="Pathao API integration planned; manual until available.")
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.NOT_BOOKED)
     cod_amount_to_collect = models.DecimalField(**MONEY)
     cod_cash_received = models.DecimalField(**MONEY, help_text="Reconcile against Pathao payouts.")
@@ -257,6 +304,18 @@ class Delivery(TimeStampedModel):
 
     class Meta:
         verbose_name_plural = "deliveries"
+
+    def save(self, *args, **kwargs):
+        creating = self._state.adding
+        super().save(*args, **kwargs)
+        if self.order_id:
+            order = self.order
+            order.delivery_charge = self.charge
+            order.grand_total = money(
+                order.subtotal_ex_vat + order.vat_total + self.charge
+                + order.other_fees - order.coupon_discount
+            )
+            order.save(update_fields=["delivery_charge", "grand_total", "updated_at"])
 
 
 class SalesReturn(TimeStampedModel):
@@ -323,6 +382,8 @@ class Invoice(models.Model):
     subtotal_ex_vat = models.DecimalField(max_digits=12, decimal_places=2)
     vat_total = models.DecimalField(max_digits=12, decimal_places=2)
     delivery_charge = models.DecimalField(max_digits=12, decimal_places=2)
+    discount_total = models.DecimalField(max_digits=12, decimal_places=2, default=ZERO)
+    coupon_discount = models.DecimalField(max_digits=12, decimal_places=2, default=ZERO)
     packing_cost = models.DecimalField(max_digits=12, decimal_places=2, default=ZERO)
     other_fees = models.DecimalField(max_digits=12, decimal_places=2, default=ZERO)
     grand_total = models.DecimalField(max_digits=12, decimal_places=2)
@@ -346,7 +407,8 @@ class Invoice(models.Model):
             customer_phone=order.contact_phone or (order.customer.mobile if order.customer else ""),
             customer_address=delivery.address_line if delivery else "",
             subtotal_ex_vat=order.subtotal_ex_vat, vat_total=order.vat_total,
-            delivery_charge=order.delivery_charge, packing_cost=order.packing_cost,
+            delivery_charge=order.delivery_charge, discount_total=order.discount_total,
+            coupon_discount=order.coupon_discount, packing_cost=order.packing_cost,
             other_fees=order.other_fees, grand_total=order.grand_total,
         )
 

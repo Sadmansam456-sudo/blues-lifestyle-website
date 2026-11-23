@@ -29,6 +29,12 @@ class LocationAdmin(admin.ModelAdmin):
     list_filter = ("location_type", "is_active")
     readonly_fields = ("event_marketing_spent",)
 
+    def get_readonly_fields(self, request, obj=None):
+        fields = [*super().get_readonly_fields(request, obj), "event_marketing_spent"]
+        if not (request.user.is_superuser or getattr(request.user, "is_owner", False)):
+            fields.append("event_marketing_budget")
+        return fields
+
 
 @admin.register(StockLevel)
 class StockLevelAdmin(ReadOnlyAdmin):

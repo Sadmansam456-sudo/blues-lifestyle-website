@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from inventory.services import record_return
 
-from .models import Invoice, Order, OrderItem, Payment, ReturnItem, SalesReturn
+from .models import Delivery, Invoice, Order, OrderItem, Payment, PaymentEditLog, ReturnItem, SalesReturn
 
 
 class NoAddDeleteAdmin(admin.ModelAdmin):
@@ -31,10 +31,13 @@ class PaymentInline(admin.TabularInline):
     model = Payment
     extra = 0
     can_delete = False
-    fields = ("method", "status", "amount", "paid_at")
+    fields = ("method", "status", "amount", "fee_amount", "bkash_trx_id", "paid_at", "recorded_by", "updated_by")
     readonly_fields = fields
 
     def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
         return False
 
 
@@ -48,9 +51,93 @@ class OrderAdmin(NoAddDeleteAdmin):
     readonly_fields = (
         "order_number", "channel", "location", "customer", "sold_by",
         "subtotal_ex_vat", "discount_total", "vat_total", "delivery_charge",
-        "coupon_discount", "grand_total", "created_at",
+        "packing_cost", "other_fees", "coupon_discount", "grand_total", "created_at",
     )
     inlines = [OrderItemInline, PaymentInline]
+
+
+
+@admin.register(Payment)
+class PaymentAdmin(admin.ModelAdmin):
+    list_display = ("order", "method", "status", "amount", "fee_amount", "paid_at", "recorded_by", "updated_by", "updated_at")
+    readonly_fields = ("recorded_by", "updated_by", "created_at", "updated_at")
+
+    def _is_owner(self, request):
+        return request.user.is_superuser or getattr(request.user, "is_owner", False)
+
+    def has_add_permission(self, request):
+        return self._is_owner(request) or request.user.can_sell
+
+    def has_change_permission(self, request, obj=None):
+        if self._is_owner(request) or obj is None:
+            return self._is_owner(request) or request.user.can_sell
+        return bool(request.user.can_sell and obj.order.status in (
+            Order.Status.PENDING, Order.Status.CONFIRMED, Order.Status.DISPATCHED,
+        ))
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "order" and not self._is_owner(request):
+            kwargs["queryset"] = Order.objects.filter(status__in=(
+                Order.Status.PENDING, Order.Status.CONFIRMED, Order.Status.DISPATCHED,
+            ))
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def save_model(self, request, obj, form, change):
+        from django.db import transaction
+        before = {}
+        if change:
+            old = Payment.objects.get(pk=obj.pk)
+            before = {field: str(getattr(old, field)) for field in form.changed_data}
+        else:
+            obj.recorded_by = request.user
+        obj.updated_by = request.user
+        with transaction.atomic():
+            super().save_model(request, obj, form, change)
+            after = {field: str(getattr(obj, field)) for field in form.changed_data}
+            PaymentEditLog.objects.create(
+                payment=obj, user=request.user, action="edited" if change else "created",
+                changes={field: {"before": before.get(field), "after": after[field]} for field in after},
+            )
+
+@admin.register(PaymentEditLog)
+class PaymentEditLogAdmin(admin.ModelAdmin):
+    list_display = ("payment", "action", "user", "created_at")
+    readonly_fields = ("payment", "user", "action", "changes", "created_at")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def has_module_permission(self, request):
+        return request.user.is_superuser or getattr(request.user, "is_owner", False)
+
+
+@admin.register(Delivery)
+class DeliveryAdmin(admin.ModelAdmin):
+    list_display = ("order", "courier", "charge", "courier_cost", "courier_processing_fee", "consignment_id", "status")
+    readonly_fields = ("created_at", "updated_at")
+
+    def has_add_permission(self, request):
+        return request.user.is_superuser or getattr(request.user, "is_owner", False) or request.user.can_sell
+
+    def has_change_permission(self, request, obj=None):
+        is_owner = request.user.is_superuser or getattr(request.user, "is_owner", False)
+        if is_owner or obj is None:
+            return is_owner or request.user.can_sell
+        return bool(request.user.can_sell and obj.order.status in (
+            Order.Status.PENDING, Order.Status.CONFIRMED, Order.Status.DISPATCHED,
+        ))
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(OrderItem)

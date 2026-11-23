@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
-from django.db import IntegrityError, models
+from django.db import IntegrityError, models, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -152,6 +152,8 @@ class Product(ActiveModel):
     )
     marketing_budget = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
     marketing_spent = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    packaging_cost = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"),
+                                        help_text="Packaging expense per unit sold; not charged separately to the customer.")
     is_published = models.BooleanField(
         default=False, help_text="Visible on the online storefront. Needs at least one image."
     )
@@ -196,9 +198,19 @@ class Product(ActiveModel):
 
 class ProductImage(models.Model):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="images")
-    image = models.ImageField(upload_to="products/%Y/%m")
+    image = models.ImageField(upload_to="products/%Y/%m", max_length=255)
     sort_order = models.PositiveSmallIntegerField(default=0)
     is_primary = models.BooleanField(default=False)
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            others = ProductImage.objects.filter(product=self.product).exclude(pk=self.pk)
+            if not self.is_primary and not others.exists():
+                self.is_primary = True
+            if self.is_primary:
+                others.filter(is_primary=True).update(is_primary=False)
+            super().save(*args, **kwargs)
+
     def __str__(self):
         return f"Image {self.pk} of {self.product}"
     class Meta:
@@ -417,21 +429,9 @@ class MarketingSpend(models.Model):
             raise ValidationError("Marketing spend rows cannot be edited. Post a reversing entry.")
         self.full_clean()
         super().save(*args, **kwargs)
-        self._add_to_cache()
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Marketing spend rows cannot be deleted. Post a reversing entry.")
-
-    def _add_to_cache(self):
-        if self.product_id:
-            Product.objects.filter(pk=self.product_id).update(
-                marketing_spent=models.F("marketing_spent") + self.amount
-            )
-        else:
-            from inventory.models import Location
-            Location.objects.filter(pk=self.location_id).update(
-                event_marketing_spent=models.F("event_marketing_spent") + self.amount
-            )
 
 
 def record_marketing_spend(*, user, amount, product=None, location=None, note=""):
