@@ -199,7 +199,8 @@ class ProductImage(models.Model):
     image = models.ImageField(upload_to="products/%Y/%m")
     sort_order = models.PositiveSmallIntegerField(default=0)
     is_primary = models.BooleanField(default=False)
-
+    def __str__(self):
+        return f"Image {self.pk} of {self.product}"
     class Meta:
         ordering = ["-is_primary", "sort_order", "id"]
 
@@ -282,7 +283,8 @@ class ProductVariant(ActiveModel):
 
 class PriceRule(ActiveModel):
     """Sale, clearance or pop-up event price, by dates, channel and location."""
-
+    def __str__(self):
+        return self.name
     class Label(models.TextChoices):
         SALE = "sale", "Sale"
         CLEARANCE = "clearance", "Clearance"
@@ -340,6 +342,8 @@ def resolve_price(variant, *, channel=None, location=None, at=None):
 
 
 class Coupon(ActiveModel):
+    def __str__(self):
+            return self.code
     class Kind(models.TextChoices):
         PERCENT = "percent", "Percent off"
         FIXED = "fixed", "Fixed amount off"
@@ -367,6 +371,7 @@ class Coupon(ActiveModel):
     def __str__(self):
         return self.code
 
+    
 
 def set_marketing_budget(*, user, amount, product=None, location=None):
     if not getattr(user, "can_set_budgets", False):
@@ -395,7 +400,8 @@ class MarketingSpend(models.Model):
     note = models.CharField(max_length=255, blank=True)
     recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
-
+    def __str__(self):
+        return f"{self.amount} on {self.product or self.location}"
     class Meta:
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["product"]), models.Index(fields=["location"])]

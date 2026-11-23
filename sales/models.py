@@ -95,7 +95,8 @@ class Order(TimeStampedModel):
 
 class OrderItem(models.Model):
     """Prices, cost and VAT are copied here at the time of sale and never change."""
-
+    def __str__(self):
+        return f"{self.variant} x {self.quantity}"
     class Approval(models.TextChoices):
         NOT_REQUIRED = "not_required", "Not required"
         PENDING = "pending", "Pending"
@@ -179,6 +180,8 @@ class OrderItem(models.Model):
 
 
 class Payment(TimeStampedModel):
+    def __str__(self):
+        return f"{self.get_method_display()} {self.amount} ({self.get_status_display()})"
     class Method(models.TextChoices):
         BKASH = "bkash", "bKash"
         COD = "cod", "Cash on delivery"
@@ -206,7 +209,8 @@ class Payment(TimeStampedModel):
 class PathaoCity(models.Model):
     pathao_id = models.PositiveIntegerField(unique=True)
     name = models.CharField(max_length=80)
-
+    def __str__(self):
+        return self.name
     class Meta:
         verbose_name_plural = "Pathao cities"
 
@@ -215,15 +219,19 @@ class PathaoZone(models.Model):
     pathao_id = models.PositiveIntegerField(unique=True)
     city = models.ForeignKey(PathaoCity, on_delete=models.CASCADE, related_name="zones")
     name = models.CharField(max_length=80)
-
+    def __str__(self):
+        return self.name
 
 class PathaoArea(models.Model):
     pathao_id = models.PositiveIntegerField(unique=True)
     zone = models.ForeignKey(PathaoZone, on_delete=models.CASCADE, related_name="areas")
     name = models.CharField(max_length=80)
-
+    def __str__(self):
+        return self.name
 
 class Delivery(TimeStampedModel):
+    def __str__(self):
+        return f"Delivery for {self.order}"
     class Status(models.TextChoices):
         NOT_BOOKED = "not_booked", "Not booked"
         BOOKED = "booked", "Booked with courier"
@@ -252,6 +260,8 @@ class Delivery(TimeStampedModel):
 
 
 class SalesReturn(TimeStampedModel):
+    def __str__(self):
+        return f"Return for {self.order}"
     class RefundMethod(models.TextChoices):
         NONE = "none", "No refund"
         CASH = "cash", "Cash"
@@ -267,7 +277,8 @@ class SalesReturn(TimeStampedModel):
 
 class ReturnItem(models.Model):
     """Partial returns are fine: any quantity up to what was bought and not yet returned."""
-
+    def __str__(self):
+        return f"{self.order_item.variant} x {self.quantity} ({self.get_condition_display()})"
     class Condition(models.TextChoices):
         RESELLABLE = "resellable", "Resellable"
         DAMAGED = "damaged", "Damaged / unsellable"
@@ -289,12 +300,14 @@ class CouponRedemption(models.Model):
     order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name="coupon_redemption")
     amount = models.DecimalField(max_digits=12, decimal_places=2)
     created_at = models.DateTimeField(auto_now_add=True)
-
+    def __str__(self):
+        return f"{self.coupon} on {self.order}"
 
 class InvoiceCounter(models.Model):
     name = models.CharField(max_length=20, unique=True, default="main")
     last_number = models.PositiveIntegerField(default=0)
-
+    def __str__(self):
+        return f"{self.name}: {self.last_number}"
 
 class Invoice(models.Model):
     """Unbroken serial numbers. Cancel an invoice, never delete it. Field list may change once the VAT consultant confirms the Mushak 6.3 format."""
@@ -316,7 +329,8 @@ class Invoice(models.Model):
     is_cancelled = models.BooleanField(default=False)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancel_reason = models.CharField(max_length=255, blank=True)
-
+    def __str__(self):
+        return f"Invoice {self.serial_number}"
     @classmethod
     @transaction.atomic
     def issue(cls, order):

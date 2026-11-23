@@ -4,7 +4,8 @@ from django.db import models
 
 class User(AbstractUser):
     """Staff login. Set AUTH_USER_MODEL = "accounts.User" before the first migrate."""
-
+    def __str__(self):
+        return f"{self.username} ({self.get_role_display()})"
     class Role(models.TextChoices):
         OWNER = "owner", "Owner"
         STORE_STAFF = "store_staff", "Store Staff"

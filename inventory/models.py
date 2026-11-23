@@ -58,11 +58,12 @@ class Location(ActiveModel):
 
 class StockLevel(TimeStampedModel):
     """Fast copy of the current count. Only change it via services.post_movement()."""
-
+    
     variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT, related_name="stock_levels")
     location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name="stock_levels")
     quantity = models.IntegerField(default=0)
-
+    def __str__(self):
+        return f"{self.variant} at {self.location}: {self.quantity}"
     class Meta:
         constraints = [models.UniqueConstraint(fields=["variant", "location"], name="uniq_stock_variant_location")]
 
@@ -77,7 +78,8 @@ class ImmutableQuerySet(models.QuerySet):
 
 class StockMovement(models.Model):
     """The stock ledger. Rows are never edited or deleted; counts are the sum of movements."""
-
+    def __str__(self):
+        return f"{self.get_movement_type_display()} {self.quantity:+d} {self.variant}"
     class Type(models.TextChoices):
         OPENING = "opening", "Opening balance"
         RECEIPT = "receipt", "Goods received"
@@ -120,7 +122,8 @@ class StockMovement(models.Model):
 
 class StockTransfer(TimeStampedModel):
     """Warehouse to outlet, outlet to pop-up, pop-up back to warehouse, and so on."""
-
+    def __str__(self):
+        return f"Transfer {self.pk}: {self.from_location} to {self.to_location}"
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
         IN_TRANSIT = "in_transit", "In transit"
@@ -145,14 +148,16 @@ class StockTransferItem(models.Model):
     variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT, related_name="+")
     quantity_sent = models.PositiveIntegerField()
     quantity_received = models.PositiveIntegerField(null=True, blank=True)
-
+    def __str__(self):
+        return f"{self.variant} x {self.quantity_sent}"
     class Meta:
         constraints = [models.UniqueConstraint(fields=["transfer", "variant"], name="uniq_transfer_variant")]
 
 
 class PurchaseOrder(TimeStampedModel):
     """Basic goods-in document. Receiving posts RECEIPT movements; do not edit stock by hand."""
-
+    def __str__(self):
+        return self.po_number or f"PO {self.pk}"
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
         ORDERED = "ordered", "Ordered"
@@ -186,6 +191,7 @@ class PurchaseOrderItem(models.Model):
     quantity_ordered = models.PositiveIntegerField()
     quantity_received = models.PositiveIntegerField(default=0)
     unit_cost = models.DecimalField(max_digits=12, decimal_places=2)
-
+    def __str__(self):
+        return f"{self.variant} x {self.quantity_ordered}"
     class Meta:
         constraints = [models.UniqueConstraint(fields=["purchase_order", "variant"], name="uniq_po_variant")]

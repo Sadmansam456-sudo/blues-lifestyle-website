@@ -74,6 +74,9 @@ class AuditLog(models.Model):
     changes = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    def __str__(self):
+        return f"{self.action} {self.model_label} #{self.object_id}"
+
     class Meta:
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["model_label", "object_id"])]
@@ -81,7 +84,8 @@ class AuditLog(models.Model):
 
 class ImportLog(models.Model):
     """One row per spreadsheet or image import (who, when, result)."""
-
+    def __str__(self):
+        return f"{self.get_kind_display()} {self.filename}"
     class Kind(models.TextChoices):
         PRODUCTS = "products", "Products and variants"
         STOCK = "stock", "Opening stock"
@@ -103,7 +107,9 @@ class ImportLog(models.Model):
 
 class OwnerNotification(models.Model):
     """In-app alert for the Owner. Email is sent as well when owner_alert_email is set."""
-
+    def __str__(self):
+        return self.message
+    
     class Kind(models.TextChoices):
         BELOW_COST = "below_cost", "Sale below cost"
 

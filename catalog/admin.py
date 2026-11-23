@@ -89,9 +89,11 @@ class ProductAdmin(admin.ModelAdmin):
     actions = ["rebuild_marketing_spent"]
 
     def get_readonly_fields(self, request, obj=None):
-        fields = list(super().get_readonly_fields(request, obj))
+        fields = [*super().get_readonly_fields(request, obj), "marketing_spent"]
         if obj and obj.codes_are_locked():
             fields.extend(["product_code", "supplier"])
+        if not is_owner(request):
+            fields.append("marketing_budget")
         return fields
 
     @admin.action(description="Rebuild marketing spent from the spend log")
@@ -128,7 +130,9 @@ class CouponAdmin(admin.ModelAdmin):
 class MarketingSpendAdmin(admin.ModelAdmin):
     list_display = ("product", "location", "amount", "note", "recorded_by", "created_at")
     list_filter = ("created_at",)
-
+    exclude = ("recorded_by",)
+    def has_change_permission(self, request, obj=None):
+        return False
     def save_model(self, request, obj, form, change):
         if not change:
             obj.recorded_by = request.user
