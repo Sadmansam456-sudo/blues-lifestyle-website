@@ -4,6 +4,7 @@ from .models import (
     Location,
     PurchaseOrder,
     PurchaseOrderItem,
+    PurchaseOrderDeletionLog,
     StockLevel,
     StockMovement,
     StockTransfer,
@@ -112,6 +113,37 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
                 obj.status = PurchaseOrder.Status.DRAFT
         super().save_model(request, obj, form, change)
 
+    def _owner(self, request):
+        return request.user.is_superuser or getattr(request.user, "is_owner", False)
+
+    def has_delete_permission(self, request, obj=None):
+        if not self._owner(request):
+            return False
+        if obj is None:
+            return True
+        return obj.status == PurchaseOrder.Status.DRAFT and not obj.items.filter(quantity_received__gt=0).exists()
+
+    def delete_model(self, request, obj):
+        from django.core.exceptions import PermissionDenied
+        from django.db import transaction
+        if not self.has_delete_permission(request, obj):
+            raise PermissionDenied("Only an Owner may delete an unreceived draft purchase order.")
+        with transaction.atomic():
+            obj.delete(deleted_by=request.user)
+
+    def delete_queryset(self, request, queryset):
+        from django.core.exceptions import PermissionDenied
+        from django.db import transaction
+        if not self._owner(request):
+            raise PermissionDenied
+        with transaction.atomic():
+            orders = list(queryset.select_for_update().prefetch_related("items__variant", "supplier", "location"))
+            if any(po.status != PurchaseOrder.Status.DRAFT or any(item.quantity_received for item in po.items.all())
+                   for po in orders):
+                raise PermissionDenied("Only unreceived draft purchase orders can be deleted.")
+            for po in orders:
+                self.delete_model(request, po)
+
     @admin.action(description="Receive remaining quantities into stock")
     def receive_remaining(self, request, queryset):
         done = 0
@@ -134,3 +166,21 @@ class PurchaseOrderAdmin(admin.ModelAdmin):
             self.message_user(request, "Nothing selected.", messages.WARNING)
         else:
             self.message_user(request, "Nothing left to receive.", messages.WARNING)
+
+
+@admin.register(PurchaseOrderDeletionLog)
+class PurchaseOrderDeletionLogAdmin(admin.ModelAdmin):
+    list_display = ("po_number", "deleted_by", "deleted_at")
+    readonly_fields = ("po_number", "deleted_by", "deleted_at", "snapshot")
+
+    def has_module_permission(self, request):
+        return request.user.is_superuser or getattr(request.user, "is_owner", False)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False

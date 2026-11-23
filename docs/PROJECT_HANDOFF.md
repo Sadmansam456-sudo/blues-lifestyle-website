@@ -1,6 +1,6 @@
 # Blues Lifestyle — Project Handoff
 
-**Updated:** 23 November 2026 (decisions and code review)
+**Updated:** 23 November 2026 (phase-A product, CSV, and PO audit work)
 **Repository:** [blues-lifestyle-website](https://github.com/Sadmansam456-sudo/blues-lifestyle-website)  
 **Branch:** `Code-1`  
 **Purpose:** Current handoff for continuing the retail operations system and later public storefront.
@@ -8,6 +8,10 @@
 This document replaces the older status snapshot that referenced commit `914b698` and a 17 November audit. It reflects local checks and owner decisions made on 23 November 2026. Code changes described below are local until reviewed, committed, and pushed.
 
 ## Current verified status
+
+- Phase-A local additions: shared product list/cost prices, size-color variant generation, common/per-color images with color-image precedence, Owner-only CSV export and staged preview/explicit apply, and Owner-only deletion of unreceived draft POs with immutable snapshots.
+- Targeted local tests passed for shared-price grid variants, color-image fallback, CSV preview/apply, PO deletion audit, and received-PO protection. These changes remain local until committed and pushed.
+- Latest audit remains **1 FAIL, 15 WARN, 49 OK, 25 INFO**; `DEBUG=True` is the only FAIL. Other audit warnings remain.
 
 - Django retail back office: Python 3.11, Django 5.2, six project apps (`core`, `accounts`, `catalog`, `inventory`, `sales`, `crm`), SQLite local database.
 - Local data at the latest audit: 2 products, 9 variants, 1 image, 1 customer, one outlet, one warehouse, 9 stock-level rows, and 10 stock movements; no orders or invoices.
@@ -27,6 +31,11 @@ This document replaces the older status snapshot that referenced commit `914b698
 
 ## Implemented locally since the older snapshot
 
+- Product admin generates selected size ? color combinations at shared product-level list/cost prices. Existing variant identities remain locked; omitted combinations are not deleted.
+- Product images can be common or color-specific. Storefront lookup prefers the selected color?s images and falls back to common images.
+- Owner-only catalog export and staged CSV import include preview and an explicit apply action. Only rows present in the CSV are updated/created; omitted records are retained.
+- Only Owners may delete an unreceived draft PO. A protected audit snapshot stores the PO lines, supplier/location, actor, and time; received POs and linked products/stock history are protected.
+
 - Marketing spend rows are the source of truth; product/location cached totals refresh from signals, and `reconcile_marketing` can inspect or repair totals.
 - bKash transaction IDs are normalized to `NULL` when blank and are uniquely constrained.
 - Invoice snapshots include `discount_total` and `coupon_discount`; issue logic copies fee and discount totals.
@@ -41,6 +50,10 @@ This document replaces the older status snapshot that referenced commit `914b698
 - Delivery/payment/packaging migrations are applied locally. Targeted assertions passed for VAT zero, packaging snapshots, net bKash plus fee, and delivery charge/order total synchronization. Application changes remain uncommitted and unpushed.
 
 ## Remaining work and priorities
+
+1. Verify catalog upload/preview/apply and color-image selection in the browser-based admin before staff use.
+2. Marketing campaign/budget scopes and shoot reservation/write-off workflows remain future phases; they are not implemented.
+3. Provide a prioritized lifestyle-brand operations feature backlog before expanding scope.
 
 1. Review and commit the verified application changes selectively; keep unrelated worktree changes out unless intended.
 2. Fix local/deployment configuration separation: `DEBUG=True` is acceptable only in local development. Production should use HTTPS, secure cookies, appropriate HSTS, and a non-default admin path after deployment topology is known.

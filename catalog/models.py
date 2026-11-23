@@ -154,6 +154,8 @@ class Product(ActiveModel):
     marketing_spent = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
     packaging_cost = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"),
                                         help_text="Packaging expense per unit sold; not charged separately to the customer.")
+    default_list_price = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    default_cost_price = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
     is_published = models.BooleanField(
         default=False, help_text="Visible on the online storefront. Needs at least one image."
     )
@@ -198,13 +200,17 @@ class Product(ActiveModel):
 
 class ProductImage(models.Model):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="images")
+    color = models.ForeignKey(
+        Color, null=True, blank=True, on_delete=models.PROTECT, related_name="product_images",
+        help_text="Blank = common product image; set a color for color-specific images.",
+    )
     image = models.ImageField(upload_to="products/%Y/%m", max_length=255)
     sort_order = models.PositiveSmallIntegerField(default=0)
     is_primary = models.BooleanField(default=False)
 
     def save(self, *args, **kwargs):
         with transaction.atomic():
-            others = ProductImage.objects.filter(product=self.product).exclude(pk=self.pk)
+            others = ProductImage.objects.filter(product=self.product, color=self.color).exclude(pk=self.pk)
             if not self.is_primary and not others.exists():
                 self.is_primary = True
             if self.is_primary:
@@ -215,6 +221,12 @@ class ProductImage(models.Model):
         return f"Image {self.pk} of {self.product}"
     class Meta:
         ordering = ["-is_primary", "sort_order", "id"]
+
+    @classmethod
+    def for_product_color(cls, product, color):
+        """Return color-specific images when present, otherwise common images."""
+        specific = cls.objects.filter(product=product, color=color)
+        return specific if specific.exists() else cls.objects.filter(product=product, color__isnull=True)
 
 
 class ProductVariant(ActiveModel):
@@ -400,6 +412,24 @@ def set_marketing_budget(*, user, amount, product=None, location=None):
     location.event_marketing_budget = amount
     location.save(update_fields=["event_marketing_budget", "updated_at"])
     return location
+
+
+class CatalogImportBatch(models.Model):
+    content = models.BinaryField()
+    original_name = models.CharField(max_length=255)
+    content_sha256 = models.CharField(max_length=64, db_index=True)
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="catalog_import_batches")
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    applied_at = models.DateTimeField(null=True, blank=True)
+    applied_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="applied_catalog_import_batches")
+    report = models.JSONField(default=list, blank=True)
+    is_applied = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-uploaded_at"]
+
+    def __str__(self):
+        return f"Catalog import {self.pk}"
 
 
 class MarketingSpend(models.Model):

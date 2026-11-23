@@ -157,6 +157,11 @@ class StockTransferItem(models.Model):
         constraints = [models.UniqueConstraint(fields=["transfer", "variant"], name="uniq_transfer_variant")]
 
 
+class PurchaseOrderQuerySet(models.QuerySet):
+    def delete(self):
+        raise ValidationError("Bulk purchase-order deletion is disabled; use the audited Owner admin action.")
+
+
 class PurchaseOrder(TimeStampedModel):
     """Basic goods-in document. Receiving posts RECEIPT movements; do not edit stock by hand."""
     def __str__(self):
@@ -176,6 +181,21 @@ class PurchaseOrder(TimeStampedModel):
     ordered_at = models.DateTimeField(null=True, blank=True)
     notes = models.TextField(blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+
+    objects = PurchaseOrderQuerySet.as_manager()
+
+    def delete(self, *args, deleted_by=None, **kwargs):
+        if not deleted_by or not (deleted_by.is_superuser or getattr(deleted_by, "is_owner", False)):
+            raise ValidationError("Only an Owner may delete a purchase order.")
+        if self.status != self.Status.DRAFT or self.items.filter(quantity_received__gt=0).exists():
+            raise ValidationError("Only an unreceived draft purchase order may be deleted.")
+        snapshot = {"supplier": self.supplier.name, "location": self.location.name,
+                    "status": self.status, "notes": self.notes,
+                    "items": list(self.items.values("variant__sku", "quantity_ordered", "quantity_received", "unit_cost"))}
+        PurchaseOrderDeletionLog.objects.create(
+            po_number=self.po_number or str(self.pk), deleted_by=deleted_by, snapshot=snapshot,
+        )
+        return super().delete(*args, **kwargs)
 
     def save(self, *args, **kwargs):
         creating = self._state.adding
@@ -198,3 +218,16 @@ class PurchaseOrderItem(models.Model):
         return f"{self.variant} x {self.quantity_ordered}"
     class Meta:
         constraints = [models.UniqueConstraint(fields=["purchase_order", "variant"], name="uniq_po_variant")]
+
+
+class PurchaseOrderDeletionLog(models.Model):
+    po_number = models.CharField(max_length=30)
+    deleted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="purchase_order_deletion_logs")
+    deleted_at = models.DateTimeField(auto_now_add=True)
+    snapshot = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ["-deleted_at"]
+
+    def __str__(self):
+        return f"Deleted {self.po_number} by {self.deleted_by}"
