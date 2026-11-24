@@ -1,6 +1,6 @@
 # Blues Lifestyle — Project Handoff
 
-**Updated:** 23 November 2026 (phase-A product, CSV, and PO audit work)
+**Updated:** 24 November 2026 (Phase B campaigns, budgets, and shoot reservations)
 **Repository:** [blues-lifestyle-website](https://github.com/Sadmansam456-sudo/blues-lifestyle-website)  
 **Branch:** `Code-1`  
 **Purpose:** Current handoff for continuing the retail operations system and later public storefront.
@@ -9,9 +9,12 @@ This document replaces the older status snapshot that referenced commit `914b698
 
 ## Current verified status
 
+- Docker Compose YAML validates and the local web image builds. MariaDB is healthy, Django responds HTTP 200 at `http://127.0.0.1:8000/`, and catalog/inventory migrations are applied in MariaDB.
+- `./media:/app/media` is mounted read/write; an uploaded product image was verified inside the web container. Uploads persist on the host `media/` directory, excluded from Git and build context.
+
 - Phase-A local additions: shared product list/cost prices, size-color variant generation, common/per-color images with color-image precedence, Owner-only CSV export and staged preview/explicit apply, and Owner-only deletion of unreceived draft POs with immutable snapshots.
 - Targeted local tests passed for shared-price grid variants, color-image fallback, CSV preview/apply, PO deletion audit, and received-PO protection. These changes remain local until committed and pushed.
-- Latest audit remains **1 FAIL, 15 WARN, 49 OK, 25 INFO**; `DEBUG=True` is the only FAIL. Other audit warnings remain.
+- Latest audit at 06:25 UTC: **1 FAIL, 15 WARN, 49 OK, 25 INFO**. `DEBUG=True` is the only FAIL; the color-aware primary-image audit now passes.
 
 - Django retail back office: Python 3.11, Django 5.2, six project apps (`core`, `accounts`, `catalog`, `inventory`, `sales`, `crm`), SQLite local database.
 - Local data at the latest audit: 2 products, 9 variants, 1 image, 1 customer, one outlet, one warehouse, 9 stock-level rows, and 10 stock movements; no orders or invoices.
@@ -23,16 +26,33 @@ This document replaces the older status snapshot that referenced commit `914b698
 
 ## Git and local worktree
 
-- Local branch is `Code-1`; its latest pushed documentation commit is `2fb9dbc` on `Remote-1/Code-1`. The supplied older commit reference `914b698` is not the current local HEAD.
+- Local branch is `Code-1`; its latest pushed commit is `494dcd9` on `Remote-1/Code-1`. The supplied older commit reference `914b698` is not the current local HEAD.
 - The working tree contains uncommitted application edits and generated migration files. These include the marketing-total source-of-truth change, model adjustments, admin edits, and migrations. They were validated locally, but **were not committed or pushed** as part of this documentation update.
 - Other local changes also exist in `.vscode/settings.json`, `crm/models.py`, and `models_report.txt`; review these individually before staging. Never stage the entire working tree blindly.
 - The GitHub repository is private. Keep it private. Older Git history may contain a retired secret, database, or compiled files; rotate credentials if needed, and do not make the repo public without a history review and purge plan.
-- Do not commit `.env`, `.venv/`, `db.sqlite3`, generated audit/model reports, or secrets.
+- Do not commit `.env`, `.env.docker`, `.venv/`, `db.sqlite3`, `media/` uploads, generated audit/model reports, or secrets.
+
+## Local Docker and uploaded images
+
+- Start the local MariaDB/web stack with `docker compose up --build -d`.
+- Open `http://127.0.0.1:8000/`; the root redirects to the Django admin login.
+- Uploaded images live under host `media/` and are mounted into the web container at `/app/media`; keep this bind mount read/write.
+- Database data persists in the named `db_data` volume. `.env.docker` is local-only and ignored by Git.
+- Compose uses Django's development server for local development/testing, not production.
+
+## Phase B added locally (not yet pushed)
+
+- Marketing campaigns support Facebook/Instagram/other, scheduled/planned budgets, actual ad/content/shoot/creator costs, objective, notes, and selected variants.
+- On Owner finalization, actual campaign cost is divided equally across selected variants and stored as immutable allocations. Product, category, and product-size budget caps are independent; each has separate remaining/spent reporting.
+- Owner financial breakdown shows cap use, planned campaigns, and finalized allocations. Marketing is reported separately from operating profit.
+- Shoot reservations reduce available stock without transfer movements. Owner confirms partial/full returns or posts a reasoned negative adjustment for write-offs. Stock admin shows physical, reserved, and available quantities. No email scheduling is included; Owner sees the work in admin.
+- Product size/color selectors now use compact multi-select dropdowns.
+- Django system checks and migration consistency pass. A Phase-B smoke test is not yet fully passing: one test expectation failed after validating campaign allocation and reservation values; temporary fixtures were cleaned and the stock ledger was reconciled with a compensating adjustment. Rerun focused business tests before release.
 
 ## Implemented locally since the older snapshot
 
-- Product admin generates selected size ? color combinations at shared product-level list/cost prices. Existing variant identities remain locked; omitted combinations are not deleted.
-- Product images can be common or color-specific. Storefront lookup prefers the selected color?s images and falls back to common images.
+- Product admin generates selected size and color combinations at shared product-level list/cost prices. Existing variant identities remain locked; omitted combinations are not deleted.
+- Product images can be common or color-specific. Storefront lookup prefers the selected color's images and falls back to common images.
 - Owner-only catalog export and staged CSV import include preview and an explicit apply action. Only rows present in the CSV are updated/created; omitted records are retained.
 - Only Owners may delete an unreceived draft PO. A protected audit snapshot stores the PO lines, supplier/location, actor, and time; received POs and linked products/stock history are protected.
 
@@ -51,9 +71,8 @@ This document replaces the older status snapshot that referenced commit `914b698
 
 ## Remaining work and priorities
 
-1. Verify catalog upload/preview/apply and color-image selection in the browser-based admin before staff use.
-2. Marketing campaign/budget scopes and shoot reservation/write-off workflows remain future phases; they are not implemented.
-3. Provide a prioritized lifestyle-brand operations feature backlog before expanding scope.
+1. Verify catalog upload/preview/apply, color-image selection, campaign finalization, budgets, reservations, partial returns, and write-offs in focused tests and the browser admin.
+2. Provide a prioritized lifestyle-brand operations feature backlog before expanding scope.
 
 1. Review and commit the verified application changes selectively; keep unrelated worktree changes out unless intended.
 2. Fix local/deployment configuration separation: `DEBUG=True` is acceptable only in local development. Production should use HTTPS, secure cookies, appropriate HSTS, and a non-default admin path after deployment topology is known.
@@ -78,6 +97,11 @@ This document replaces the older status snapshot that referenced commit `914b698
 - Payments support split methods. Record the net amount received; bKash fee is a separate business expense and is not charged to the customer. Cash/COD fee is zero.
 - Store staff may create/edit payment records only while the order is pending, confirmed, or dispatched. Once completed, only the owner can edit. Every create/edit records actor, timestamp, and before/after values for owner review. Payment entries cannot be deleted.
 - If bKash API approval/sandbox is unavailable, use manual payment/fee entry and retain transaction records.
+
+**Phase B decisions:**
+- Product, category, and product-size caps are independent and displayed separately.
+- Campaign actual costs divide evenly among selected variants and are snapshotted when finalized; planned spend is not actual spend.
+- Shoot reservations reduce available stock, returns release the reservation, and write-offs require an Owner-provided reason and stock adjustment. No transfer movement or email reminders in this phase.
 
 **Deferred to a later version / external confirmation:**
 - VAT invoice format, VAT on returns/credit notes, and any VAT consultant requirements.
