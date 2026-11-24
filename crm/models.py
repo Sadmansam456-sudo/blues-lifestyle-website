@@ -83,6 +83,7 @@ class CustomerAddress(TimeStampedModel):
     pathao_zone_id = models.PositiveIntegerField(null=True, blank=True)
     pathao_area_id = models.PositiveIntegerField(null=True, blank=True)
     is_default = models.BooleanField(default=False)
-
+    def __str__(self):
+        return f"{self.customer}: {self.address_line}"
     class Meta:
         verbose_name_plural = "customer addresses"

@@ -382,8 +382,14 @@ class Command(BaseCommand):
             r.add("WARN" if nov else "OK", f"Products with no variants: {len(nov)}", nov)
             noimg = P.objects.filter(is_published=True).annotate(n=Count(rq(Img, "product"))).filter(n=0).values_list("product_code", flat=True)
             r.add("WARN" if noimg else "OK", f"Published products with no image: {len(noimg)}", noimg)
-            prim = P.objects.annotate(n=Count(rq(Img, "product"), filter=Q(**{rq(Img, "product") + "__is_primary": True}))).filter(n__gt=1).values_list("product_code", flat=True)
-            r.add("FAIL" if prim else "OK", f"Products with more than one primary image: {len(prim)}", prim)
+            primary_groups = Img.objects.filter(is_primary=True).values(
+                "product_id", "color_id"
+            ).annotate(n=Count("id")).filter(n__gt=1)
+            prim = []
+            for group in primary_groups:
+                product_code = P.objects.filter(pk=group["product_id"]).values_list("product_code", flat=True).first()
+                prim.append(f"{product_code} color={group['color_id']}: {group['n']} primaries")
+            r.add("FAIL" if prim else "OK", f"Product/color groups with more than one primary image: {len(prim)}", prim)
             r.add("WARN" if V.objects.filter(cost_price__gt=F("list_price")).exists() else "OK",
                   f"Variants with cost above list price: {V.objects.filter(cost_price__gt=F('list_price')).count()}")
             zero = V.objects.filter(Q(list_price__lte=0) | Q(cost_price__lte=0)).values_list("sku", flat=True)
@@ -419,10 +425,8 @@ class Command(BaseCommand):
         @safe(r, "crm and roles")
         def run():
             if table_exists(C):
-                bad = [c.pk for c in C.objects.all().iterator() if not re.fullmatch(r"01[3-9]\d{8}", c.mobile or "")]
-                r.add("WARN" if bad else "OK", f"Customers whose mobile is not normalised to 01XXXXXXXXX: {len(bad)}", bad)
-                dupn = C.objects.exclude(name="").values("name").annotate(c=Count("id")).filter(c__gt=1).count()
-                r.add("INFO", f"Customers: {C.objects.count()} (repeated names: {dupn}, informational)")
+                bad = [c.pk for c in C.objects.all().iterator() if not re.fullmatch(r"\+8801[3-9]\d{8}", c.mobile or "")]
+                r.add("WARN" if bad else "OK", f"Customers whose mobile is not normalised to +8801XXXXXXXXX: {len(bad)}", bad)
             if table_exists(User):
                 roles = dict(User.objects.values_list("role").annotate(c=Count("id")))
                 r.add("INFO", f"Users by role: {roles}")

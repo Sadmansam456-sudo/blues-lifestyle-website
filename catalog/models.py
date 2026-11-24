@@ -62,10 +62,16 @@ class Supplier(ActiveModel):
 
 class Category(ActiveModel):
     name = models.CharField(max_length=80, unique=True)
+    marketing_budget = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
     parent = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT, related_name="children")
 
     class Meta:
         verbose_name_plural = "categories"
+
+    @property
+    def marketing_remaining(self):
+        from .campaigns import marketing_scope_spent
+        return self.marketing_budget - marketing_scope_spent(category=self)
 
     def __str__(self):
         return self.name
@@ -135,6 +141,33 @@ class Color(models.Model):
         return self.label
 
 
+class ProductSizeBudget(models.Model):
+    product = models.ForeignKey("catalog.Product", on_delete=models.CASCADE, related_name="size_budgets")
+    size = models.ForeignKey(Size, on_delete=models.PROTECT, related_name="product_budgets")
+    amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0"))
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="created_product_size_budgets")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["product", "size"], name="uniq_product_size_budget")]
+
+    def clean(self):
+        if self.amount < 0:
+            raise ValidationError({"amount": "Budget cannot be negative."})
+
+    @property
+    def marketing_spent(self):
+        from .campaigns import marketing_scope_spent
+        return marketing_scope_spent(product=self.product, size=self.size)
+
+    @property
+    def marketing_remaining(self):
+        return self.amount - self.marketing_spent
+
+    def __str__(self):
+        return f"{self.product} / {self.size}: {self.amount}"
+
+
 class Product(ActiveModel):
     supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, related_name="products")
     product_code = UpperCodeField()
@@ -170,7 +203,8 @@ class Product(ActiveModel):
 
     @property
     def marketing_remaining(self):
-        return self.marketing_budget - self.marketing_spent
+        from .campaigns import marketing_scope_spent
+        return self.marketing_budget - self.marketing_spent - marketing_scope_spent(product=self)
 
     def codes_are_locked(self):
         return bool(self.pk) and self.variants.exists()
@@ -432,6 +466,9 @@ class CatalogImportBatch(models.Model):
         return f"Catalog import {self.pk}"
 
 
+from .campaigns import CampaignVariant, CampaignVariantAllocation, MarketingCampaign  # noqa: E402,F401
+
+
 class MarketingSpend(models.Model):
     product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.PROTECT, related_name="marketing_spends")
     location = models.ForeignKey(
@@ -473,3 +510,6 @@ def record_marketing_spend(*, user, amount, product=None, location=None, note=""
     return MarketingSpend.objects.create(
         product=product, location=location, amount=amount, note=note, recorded_by=user,
     )
+
+
+from .campaigns import CampaignVariant, CampaignVariantAllocation, MarketingCampaign  # noqa: E402,F401

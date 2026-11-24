@@ -13,7 +13,7 @@ class InsufficientStock(Exception):
 @transaction.atomic
 def post_movement(*, variant, location, quantity, movement_type, user=None, unit_cost=None,
                   occurred_at=None, note="", transfer=None, order_item=None, return_item=None,
-                  allow_negative=False):
+                  allow_negative=False, ignore_shoot_reservations=False):
     """Write one ledger row and update the cached level in the same transaction."""
     if quantity == 0:
         raise ValueError("Quantity cannot be zero.")
@@ -23,6 +23,11 @@ def post_movement(*, variant, location, quantity, movement_type, user=None, unit
     new_qty = level.quantity + quantity
     if new_qty < 0 and not allow_negative:
         raise InsufficientStock(f"{variant.sku} at {location.code}: only {level.quantity} in stock.")
+    if quantity < 0 and not ignore_shoot_reservations:
+        from .shoots import reserved_quantity
+        reserved = reserved_quantity(variant=variant, location=location)
+        if level.quantity - reserved + quantity < 0:
+            raise InsufficientStock(f"{variant.sku} at {location.code}: {reserved} unit(s) reserved for shoots.")
     movement = StockMovement.objects.create(
         variant=variant, location=location, quantity=quantity, movement_type=movement_type,
         unit_cost=variant.cost_price if unit_cost is None else unit_cost,

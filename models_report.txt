@@ -60,6 +60,7 @@ Project apps: core, accounts, catalog, inventory, sales, crm
   code: UpperCodeField, max_length=20, unique
   phone: CharField, max_length=30, blank
   notes: TextField, blank
+  methods/properties: clean, code_is_locked, save
 
 ## catalog.Category
   id: BigAutoField, blank
@@ -67,19 +68,33 @@ Project apps: core, accounts, catalog, inventory, sales, crm
   updated_at: DateTimeField, blank, not-editable
   is_active: BooleanField, default=True
   name: CharField, max_length=80, unique
+  marketing_budget: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
   parent: ForeignKey, -> catalog.Category, on_delete=PROTECT, null, blank
+  methods/properties: marketing_remaining
 
 ## catalog.Size
   id: BigAutoField, blank
   code: UpperCodeField, max_length=20, unique
   label: CharField, max_length=40
   sort_order: PositiveSmallIntegerField, default=0
+  methods/properties: clean, code_is_locked, save
 
 ## catalog.Color
   id: BigAutoField, blank
   code: UpperCodeField, max_length=20, unique
   label: CharField, max_length=40
   hex_value: CharField, max_length=7, blank
+  methods/properties: clean, code_is_locked, save
+
+## catalog.ProductSizeBudget
+  id: BigAutoField, blank
+  product: ForeignKey, -> catalog.Product, on_delete=CASCADE
+  size: ForeignKey, -> catalog.Size, on_delete=PROTECT
+  amount: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  created_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  updated_at: DateTimeField, blank, not-editable
+  constraint: <UniqueConstraint: fields=('product', 'size') name='uniq_product_size_budget'>
+  methods/properties: clean, marketing_remaining, marketing_spent
 
 ## catalog.Product
   id: BigAutoField, blank
@@ -91,19 +106,25 @@ Project apps: core, accounts, catalog, inventory, sales, crm
   name: CharField, max_length=160
   category: ForeignKey, -> catalog.Category, on_delete=PROTECT
   description: TextField, blank
+  style_keyword: CharField, max_length=40, blank
   vat_rate: DecimalField, max_digits=5, decimal_places=2, default=Decimal('15.00')
   marketing_budget: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
   marketing_spent: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  packaging_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  default_list_price: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  default_cost_price: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
   is_published: BooleanField, default=False
   constraint: <UniqueConstraint: fields=('supplier', 'product_code') name='uniq_supplier_product_code'>
-  methods/properties: clean, marketing_remaining
+  methods/properties: clean, codes_are_locked, marketing_remaining, save
 
 ## catalog.ProductImage
   id: BigAutoField, blank
   product: ForeignKey, -> catalog.Product, on_delete=CASCADE
-  image: ImageField, max_length=100
+  color: ForeignKey, -> catalog.Color, on_delete=PROTECT, null, blank
+  image: ImageField, max_length=255
   sort_order: PositiveSmallIntegerField, default=0
   is_primary: BooleanField, default=False
+  methods/properties: for_product_color, save
 
 ## catalog.ProductVariant
   id: BigAutoField, blank
@@ -114,13 +135,14 @@ Project apps: core, accounts, catalog, inventory, sales, crm
   size: ForeignKey, -> catalog.Size, on_delete=PROTECT
   color: ForeignKey, -> catalog.Color, on_delete=PROTECT
   sku: CharField, max_length=100, unique, not-editable
+  sku_overridden: BooleanField, default=False
   barcode: CharField, max_length=64, null, blank, unique
   list_price: DecimalField, max_digits=12, decimal_places=2
   cost_price: DecimalField, max_digits=12, decimal_places=2
   weight_kg: DecimalField, max_digits=6, decimal_places=3, default=Decimal('0.500')
   reorder_level: PositiveIntegerField, default=0
   constraint: <UniqueConstraint: fields=('product', 'size', 'color') name='uniq_product_size_color'>
-  methods/properties: build_sku, save
+  methods/properties: build_sku, clean, save
 
 ## catalog.PriceRule
   id: BigAutoField, blank
@@ -156,6 +178,18 @@ Project apps: core, accounts, catalog, inventory, sales, crm
   created_by: ForeignKey, -> accounts.User, on_delete=PROTECT
   methods/properties: is_valid_now
 
+## catalog.CatalogImportBatch
+  id: BigAutoField, blank
+  content: BinaryField, not-editable
+  original_name: CharField, max_length=255
+  content_sha256: CharField, max_length=64
+  uploaded_by: ForeignKey, -> accounts.User, on_delete=PROTECT
+  uploaded_at: DateTimeField, blank, not-editable
+  applied_at: DateTimeField, null, blank
+  applied_by: ForeignKey, -> accounts.User, on_delete=PROTECT, null, blank
+  report: JSONField, blank, default=list
+  is_applied: BooleanField, default=False
+
 ## catalog.MarketingSpend
   id: BigAutoField, blank
   product: ForeignKey, -> catalog.Product, on_delete=PROTECT, null, blank
@@ -167,6 +201,47 @@ Project apps: core, accounts, catalog, inventory, sales, crm
   index: <Index: fields=['product'] name='catalog_mar_product_8b4dd7_idx'>
   index: <Index: fields=['location'] name='catalog_mar_locatio_824201_idx'>
   methods/properties: clean, delete, save
+
+## catalog.MarketingCampaign
+  id: BigAutoField, blank
+  platform: CharField, max_length=12, choices=facebook/instagram/other
+  name: CharField, max_length=160
+  scheduled_at: DateTimeField, null, blank
+  starts_at: DateTimeField, null, blank
+  ends_at: DateTimeField, null, blank
+  planned_budget: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  currency: CharField, max_length=3, default='BDT'
+  objective: CharField, max_length=160, blank
+  notes: TextField, blank
+  ad_spend: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  content_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  shoot_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  creator_agency_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  status: CharField, max_length=12, default=MarketingCampaign.Status.PLANNED, choices=planned/active/completed/cancelled
+  product_budgets: JSONField, blank, default=dict
+  created_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  created_at: DateTimeField, blank, not-editable
+  allocation_finalized_at: DateTimeField, null, blank
+  variants: ManyToManyField, -> catalog.ProductVariant
+  methods/properties: actual_total, clean, finalize_allocations, save
+
+## catalog.CampaignVariant
+  id: BigAutoField, blank
+  campaign: ForeignKey, -> catalog.MarketingCampaign, on_delete=CASCADE
+  variant: ForeignKey, -> catalog.ProductVariant, on_delete=PROTECT
+  constraint: <UniqueConstraint: fields=('campaign', 'variant') name='uniq_campaign_variant'>
+  methods/properties: delete, save
+
+## catalog.CampaignVariantAllocation
+  id: BigAutoField, blank
+  campaign: ForeignKey, -> catalog.MarketingCampaign, on_delete=PROTECT
+  variant: ForeignKey, -> catalog.ProductVariant, on_delete=PROTECT
+  snapshot_product: ForeignKey, -> catalog.Product, on_delete=PROTECT
+  amount: DecimalField, max_digits=12, decimal_places=2
+  finalized_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  finalized_at: DateTimeField, blank, not-editable
+  constraint: <UniqueConstraint: fields=('campaign', 'variant') name='uniq_campaign_variant_allocation'>
+  methods/properties: delete, save
 
 ## inventory.Location
   id: BigAutoField, blank
@@ -192,6 +267,7 @@ Project apps: core, accounts, catalog, inventory, sales, crm
   location: ForeignKey, -> inventory.Location, on_delete=PROTECT
   quantity: IntegerField, default=0
   constraint: <UniqueConstraint: fields=('variant', 'location') name='uniq_stock_variant_location'>
+  constraint: <CheckConstraint: condition=(AND: ('quantity__gte', 0)) name='stock_level_not_negative'>
 
 ## inventory.StockMovement
   id: BigAutoField, blank
@@ -244,7 +320,7 @@ Project apps: core, accounts, catalog, inventory, sales, crm
   ordered_at: DateTimeField, null, blank
   notes: TextField, blank
   created_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
-  methods/properties: save
+  methods/properties: delete, save
 
 ## inventory.PurchaseOrderItem
   id: BigAutoField, blank
@@ -254,6 +330,41 @@ Project apps: core, accounts, catalog, inventory, sales, crm
   quantity_received: PositiveIntegerField, default=0
   unit_cost: DecimalField, max_digits=12, decimal_places=2
   constraint: <UniqueConstraint: fields=('purchase_order', 'variant') name='uniq_po_variant'>
+
+## inventory.ShootReservation
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  name: CharField, max_length=160
+  scheduled_at: DateTimeField
+  notes: TextField, blank
+  status: CharField, max_length=12, default=ShootReservation.Status.PLANNED, choices=planned/active/resolved/cancelled
+  created_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  resolved_at: DateTimeField, null, blank
+
+## inventory.ShootReservationItem
+  id: BigAutoField, blank
+  reservation: ForeignKey, -> inventory.ShootReservation, on_delete=CASCADE
+  variant: ForeignKey, -> catalog.ProductVariant, on_delete=PROTECT
+  source_location: ForeignKey, -> inventory.Location, on_delete=PROTECT
+  quantity_reserved: PositiveIntegerField
+  quantity_returned: PositiveIntegerField, default=0
+  quantity_written_off: PositiveIntegerField, default=0
+  due_at: DateTimeField, null, blank
+  returned_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null, blank
+  returned_at: DateTimeField, null, blank
+  write_off_reason: TextField, blank
+  written_off_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null, blank
+  written_off_at: DateTimeField, null, blank
+  constraint: <UniqueConstraint: fields=('reservation', 'variant', 'source_location') name='uniq_shoot_reservation_variant_location'>
+  methods/properties: clean
+
+## inventory.PurchaseOrderDeletionLog
+  id: BigAutoField, blank
+  po_number: CharField, max_length=30
+  deleted_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  deleted_at: DateTimeField, blank, not-editable
+  snapshot: JSONField, default=dict
 
 ## sales.Order
   id: BigAutoField, blank
@@ -292,6 +403,7 @@ Project apps: core, accounts, catalog, inventory, sales, crm
   expected_price: DecimalField, max_digits=12, decimal_places=2
   unit_price: DecimalField, max_digits=12, decimal_places=2
   unit_cost: DecimalField, max_digits=12, decimal_places=2
+  unit_packing_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
   vat_rate: DecimalField, max_digits=5, decimal_places=2
   vat_amount: DecimalField, max_digits=12, decimal_places=2, not-editable, default=Decimal('0.00')
   price_rule: ForeignKey, -> catalog.PriceRule, on_delete=SET_NULL, null, blank
@@ -313,9 +425,20 @@ Project apps: core, accounts, catalog, inventory, sales, crm
   status: CharField, max_length=10, default=Payment.Status.PENDING, choices=pending/paid/failed/refunded
   amount: DecimalField, max_digits=12, decimal_places=2
   bkash_payment_id: CharField, max_length=64, blank
-  bkash_trx_id: CharField, max_length=64, blank
+  bkash_trx_id: CharField, max_length=64, null, blank, unique
+  fee_amount: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  recorded_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null, blank
+  updated_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null, blank
   paid_at: DateTimeField, null, blank
-  constraint: <UniqueConstraint: fields=('bkash_trx_id',) name='uniq_bkash_trx_id' condition=(NOT (AND: ('bkash_trx_id', '')))>
+  methods/properties: customer_payment_amount, save
+
+## sales.PaymentEditLog
+  id: BigAutoField, blank
+  payment: ForeignKey, -> sales.Payment, on_delete=PROTECT
+  user: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  action: CharField, max_length=12, choices=created/edited
+  changes: JSONField, default=dict
+  created_at: DateTimeField, blank, not-editable
 
 ## sales.PathaoCity
   id: BigAutoField, blank
@@ -347,11 +470,14 @@ Project apps: core, accounts, catalog, inventory, sales, crm
   pathao_zone_id: PositiveIntegerField, null, blank
   pathao_area_id: PositiveIntegerField, null, blank
   charge: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  courier_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  courier_processing_fee: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
   consignment_id: CharField, max_length=64, blank
   status: CharField, max_length=12, default=Delivery.Status.NOT_BOOKED, choices=not_booked/booked/in_transit/delivered/returned/cancelled
   cod_amount_to_collect: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
   cod_cash_received: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
   cod_received_at: DateTimeField, null, blank
+  methods/properties: save
 
 ## sales.SalesReturn
   id: BigAutoField, blank
@@ -397,6 +523,8 @@ Project apps: core, accounts, catalog, inventory, sales, crm
   subtotal_ex_vat: DecimalField, max_digits=12, decimal_places=2
   vat_total: DecimalField, max_digits=12, decimal_places=2
   delivery_charge: DecimalField, max_digits=12, decimal_places=2
+  discount_total: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  coupon_discount: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
   packing_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
   other_fees: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
   grand_total: DecimalField, max_digits=12, decimal_places=2

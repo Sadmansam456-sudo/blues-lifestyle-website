@@ -220,6 +220,51 @@ class PurchaseOrderItem(models.Model):
         constraints = [models.UniqueConstraint(fields=["purchase_order", "variant"], name="uniq_po_variant")]
 
 
+class ShootReservation(TimeStampedModel):
+    class Status(models.TextChoices):
+        PLANNED = "planned", "Planned"
+        ACTIVE = "active", "Active"
+        RESOLVED = "resolved", "Resolved"
+        CANCELLED = "cancelled", "Cancelled"
+
+    name = models.CharField(max_length=160)
+    scheduled_at = models.DateTimeField()
+    notes = models.TextField(blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.PLANNED)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="created_shoot_reservations")
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"Shoot {self.name} ({self.get_status_display()})"
+
+
+class ShootReservationItem(models.Model):
+    reservation = models.ForeignKey(ShootReservation, on_delete=models.CASCADE, related_name="items")
+    variant = models.ForeignKey("catalog.ProductVariant", on_delete=models.PROTECT, related_name="shoot_reservations")
+    source_location = models.ForeignKey(Location, on_delete=models.PROTECT, related_name="shoot_reservation_items")
+    quantity_reserved = models.PositiveIntegerField()
+    quantity_returned = models.PositiveIntegerField(default=0)
+    quantity_written_off = models.PositiveIntegerField(default=0)
+    return_quantity = models.PositiveIntegerField(default=0)
+    write_off_quantity = models.PositiveIntegerField(default=0)
+    due_at = models.DateTimeField(null=True, blank=True)
+    returned_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="confirmed_shoot_returns")
+    returned_at = models.DateTimeField(null=True, blank=True)
+    write_off_reason = models.TextField(blank=True)
+    written_off_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="shoot_stock_writeoffs")
+    written_off_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["reservation", "variant", "source_location"], name="uniq_shoot_reservation_variant_location")]
+
+    def clean(self):
+        if self.quantity_returned + self.quantity_written_off > self.quantity_reserved:
+            raise ValidationError("Returned plus written-off quantity cannot exceed the reserved quantity.")
+
+    def __str__(self):
+        return f"{self.variant} x {self.quantity_reserved} for {self.reservation}"
+
+
 class PurchaseOrderDeletionLog(models.Model):
     po_number = models.CharField(max_length=30)
     deleted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="purchase_order_deletion_logs")
