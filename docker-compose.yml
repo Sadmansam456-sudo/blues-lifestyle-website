@@ -3,10 +3,10 @@ services:
     image: mariadb:10.11
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     environment:
-      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-root_dev_only}
-      MARIADB_DATABASE: ${DB_NAME:-blues}
-      MARIADB_USER: ${DB_USER:-blues}
-      MARIADB_PASSWORD: ${DB_PASSWORD:-blues_dev_only}
+      MARIADB_ROOT_PASSWORD: root_dev_only
+      MARIADB_DATABASE: blues
+      MARIADB_USER: blues
+      MARIADB_PASSWORD: blues_dev_only
     volumes:
       - db_data:/var/lib/mysql
     healthcheck:
@@ -25,9 +25,9 @@ services:
     environment:
       DB_HOST: db
       DB_PORT: "3306"
-      DB_NAME: ${DB_NAME:-blues}
-      DB_USER: ${DB_USER:-blues}
-      DB_PASSWORD: ${DB_PASSWORD:-blues_dev_only}
+      DB_NAME: blues
+      DB_USER: blues
+      DB_PASSWORD: blues_dev_only
     ports:
       - "8000:8000"
     volumes:

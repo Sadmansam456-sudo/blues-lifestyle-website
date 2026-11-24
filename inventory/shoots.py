@@ -16,9 +16,14 @@ def reserved_quantity(*, variant, location, exclude_reservation=None):
     )
     if exclude_reservation is not None:
         qs = qs.exclude(reservation=exclude_reservation)
-    reserved = qs.aggregate(total=Sum("quantity_reserved"))["total"] or 0
-    returned = qs.aggregate(total=Sum("quantity_returned"))["total"] or 0
-    written_off = qs.aggregate(total=Sum("quantity_written_off"))["total"] or 0
+    totals = qs.aggregate(
+        reserved=Sum("quantity_reserved"),
+        returned=Sum("quantity_returned"),
+        written_off=Sum("quantity_written_off"),
+    )
+    reserved = totals["reserved"] or 0
+    returned = totals["returned"] or 0
+    written_off = totals["written_off"] or 0
     return reserved - returned - written_off
 
 
@@ -35,6 +40,8 @@ def reserve_for_shoot(*, reservation, variant, location, quantity):
         raise ValidationError("Reserved quantity must be positive.")
     if current - reserved_quantity(variant=variant, location=location) < quantity:
         raise ValidationError(f"Only {current - reserved_quantity(variant=variant, location=location)} available for {variant.sku}.")
+    if reservation.status not in (ShootReservation.Status.PLANNED, ShootReservation.Status.ACTIVE):
+        raise ValidationError("Reservations can only be added to planned or active shoots.")
     return ShootReservationItem.objects.create(
         reservation=reservation, variant=variant, source_location=location, quantity_reserved=quantity,
     )
@@ -51,9 +58,10 @@ def confirm_shoot_return(*, item, quantity, user):
     if locked.reservation.status not in (ShootReservation.Status.PLANNED, ShootReservation.Status.ACTIVE):
         raise ValidationError("Only an active or planned reservation can be resolved.")
     locked.quantity_returned += quantity
+    locked.return_quantity = 0
     locked.returned_by = user
     locked.returned_at = timezone.now()
-    locked.save(update_fields=["quantity_returned", "returned_by", "returned_at"])
+    locked.save(update_fields=["quantity_returned", "return_quantity", "returned_by", "returned_at"])
     _refresh_status(locked.reservation)
     return locked
 
@@ -79,10 +87,11 @@ def write_off_shoot_quantity(*, item, quantity, reason, user):
         ignore_shoot_reservations=True,
     )
     locked.quantity_written_off += quantity
+    locked.write_off_quantity = 0
     locked.write_off_reason = reason
     locked.written_off_by = user
     locked.written_off_at = timezone.now()
-    locked.save(update_fields=["quantity_written_off", "write_off_reason", "written_off_by", "written_off_at"])
+    locked.save(update_fields=["quantity_written_off", "write_off_quantity", "write_off_reason", "written_off_by", "written_off_at"])
     _refresh_status(locked.reservation)
     return locked
 

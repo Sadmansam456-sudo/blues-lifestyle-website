@@ -217,8 +217,8 @@ class ShootReservationAdmin(admin.ModelAdmin):
 
 @admin.register(ShootReservationItem)
 class ShootReservationItemAdmin(admin.ModelAdmin):
-    list_display = ("reservation", "variant", "source_location", "quantity_reserved", "quantity_returned", "quantity_written_off", "due_at")
-    readonly_fields = ("quantity_returned", "quantity_written_off", "returned_by", "returned_at", "write_off_reason", "written_off_by", "written_off_at")
+    list_display = ("reservation", "variant", "source_location", "quantity_reserved", "quantity_returned", "quantity_written_off", "available_now", "due_at")
+    readonly_fields = ("reservation", "variant", "source_location", "quantity_reserved", "due_at", "quantity_returned", "returned_by", "returned_at", "quantity_written_off", "write_off_reason", "written_off_by", "written_off_at")
     actions = ["confirm_full_return", "write_off_full_remaining"]
 
     def has_module_permission(self, request):
@@ -232,6 +232,15 @@ class ShootReservationItemAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+    def save_model(self, request, obj, form, change):
+        if not owner(request):
+            raise PermissionDenied
+        if not change:
+            raise ValidationError("Create shoot lines from the reservation form.")
+        if "return_quantity" in form.changed_data and "write_off_quantity" in form.changed_data:
+            raise ValidationError("Set either a return quantity or a write-off quantity, not both at once.")
+        super().save_model(request, obj, form, change)
 
     @admin.action(description="Confirm selected item returns (enter quantity in return_quantity field)")
     def confirm_full_return(self, request, queryset):

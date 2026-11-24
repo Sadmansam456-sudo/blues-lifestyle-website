@@ -1,6 +1,6 @@
 # Blues Lifestyle — Project Handoff
 
-**Updated:** 24 November 2026 (Phase B campaigns, budgets, and shoot reservations)
+**Updated:** 24 November 2026 (Phase B tests and Docker validation)
 **Repository:** [blues-lifestyle-website](https://github.com/Sadmansam456-sudo/blues-lifestyle-website)  
 **Branch:** `Code-1`  
 **Purpose:** Current handoff for continuing the retail operations system and later public storefront.
@@ -47,7 +47,7 @@ This document replaces the older status snapshot that referenced commit `914b698
 - Owner financial breakdown shows cap use, planned campaigns, and finalized allocations. Marketing is reported separately from operating profit.
 - Shoot reservations reduce available stock without transfer movements. Owner confirms partial/full returns or posts a reasoned negative adjustment for write-offs. Stock admin shows physical, reserved, and available quantities. No email scheduling is included; Owner sees the work in admin.
 - Product size/color selectors now use compact multi-select dropdowns.
-- Django system checks and migration consistency pass. A Phase-B smoke test is not yet fully passing: one test expectation failed after validating campaign allocation and reservation values; temporary fixtures were cleaned and the stock ledger was reconciled with a compensating adjustment. Rerun focused business tests before release.
+- Three Phase-B automated tests pass in the Compose MariaDB environment; Django checks and migration consistency pass. Audit confirms MariaDB utf8mb4. Its temporary test database reports development DEBUG=True/short-key and no-owner findings, not live data results.
 
 ## Implemented locally since the older snapshot
 
