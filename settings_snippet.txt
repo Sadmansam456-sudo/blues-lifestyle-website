@@ -1,0 +1,30 @@
+Add this to config/settings.py, AFTER your existing DATABASES block.
+When DB_HOST is not set (your normal local run) nothing changes and SQLite is still used.
+When DB_HOST is set (Docker, and later cPanel) it switches to MariaDB with utf8mb4.
+
+import os
+
+if os.environ.get("DB_HOST"):
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.mysql",
+            "NAME": os.environ["DB_NAME"],
+            "USER": os.environ["DB_USER"],
+            "PASSWORD": os.environ["DB_PASSWORD"],
+            "HOST": os.environ["DB_HOST"],
+            "PORT": os.environ.get("DB_PORT", "3306"),
+            "OPTIONS": {"charset": "utf8mb4"},
+        }
+    }
+
+Your ALLOWED_HOSTS must include localhost (it already has 2 entries; check one is localhost or 127.0.0.1).
+
+First run:
+  docker compose up --build
+  (new terminal)  docker compose exec web python manage.py migrate
+                  docker compose exec web python manage.py createsuperuser
+                  docker compose exec web python manage.py setup_roles
+                  docker compose exec web python manage.py audit_project
+Open http://localhost:8000/admin/
+Stop:             docker compose down
+Wipe the database: docker compose down -v

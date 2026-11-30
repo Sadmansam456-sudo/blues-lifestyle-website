@@ -1,0 +1,30 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>Marketing Financial Breakdown</h1>
+<p>Marketing costs are reported separately from operating expenses.</p>
+<h2>Product budgets</h2>
+<table>
+<thead><tr><th>Product</th><th>Budget</th><th>Allocated campaign spend</th><th>Remaining</th></tr></thead>
+<tbody>{% for row in report.products %}<tr><td>{{ row.product }}</td><td>{{ row.budget }}</td><td>{{ row.spent }}</td><td>{{ row.remaining }}</td></tr>{% empty %}<tr><td colspan="4">No products</td></tr>{% endfor %}</tbody>
+</table>
+<h2>Category budgets</h2>
+<table>
+<thead><tr><th>Category</th><th>Budget</th><th>Allocated campaign spend</th><th>Remaining</th></tr></thead>
+<tbody>{% for row in report.categories %}<tr><td>{{ row.category }}</td><td>{{ row.budget }}</td><td>{{ row.spent }}</td><td>{{ row.remaining }}</td></tr>{% empty %}<tr><td colspan="4">No categories</td></tr>{% endfor %}</tbody>
+</table>
+<h2>Product-size budgets</h2>
+<table>
+<thead><tr><th>Product</th><th>Size</th><th>Budget</th><th>Allocated campaign spend</th><th>Remaining</th></tr></thead>
+<tbody>{% for row in report.product_sizes %}<tr><td>{{ row.scope.product }}</td><td>{{ row.scope.size }}</td><td>{{ row.budget }}</td><td>{{ row.spent }}</td><td>{{ row.remaining }}</td></tr>{% empty %}<tr><td colspan="5">No product-size budgets</td></tr>{% endfor %}</tbody>
+</table>
+<h2>Planned campaigns</h2>
+<table>
+<thead><tr><th>Campaign</th><th>Scheduled</th><th>Planned budget</th><th>Currency</th></tr></thead>
+<tbody>{% for row in report.planned_campaigns %}<tr><td>{{ row.name }}</td><td>{{ row.scheduled_at }}</td><td>{{ row.planned_budget }}</td><td>{{ row.currency }}</td></tr>{% empty %}<tr><td colspan="4">No planned campaigns</td></tr>{% endfor %}</tbody>
+</table>
+<h2>Finalized marketing campaign allocations</h2>
+<table>
+<thead><tr><th>Campaign</th><th>Variant</th><th>Product snapshot</th><th>Allocated actual cost</th><th>Finalized</th></tr></thead>
+<tbody>{% for row in report.allocations %}<tr><td>{{ row.campaign }}</td><td>{{ row.variant }}</td><td>{{ row.snapshot_product }}</td><td>{{ row.amount }}</td><td>{{ row.finalized_at }}</td></tr>{% empty %}<tr><td colspan="5">No finalized allocations</td></tr>{% endfor %}</tbody>
+</table>
+{% endblock %}

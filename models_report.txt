@@ -1,0 +1,557 @@
+Django 5.2.19 | AUTH_USER_MODEL=accounts.User
+Project apps: core, accounts, catalog, inventory, sales, crm
+
+## core.BusinessSettings
+  id: BigAutoField, blank
+  business_name: CharField, max_length=120, default='My Business'
+  bin_number: CharField, max_length=30, blank
+  address: TextField, blank
+  phone: CharField, max_length=30, blank
+  owner_alert_email: EmailField, max_length=254, blank
+  high_discount_percent: DecimalField, max_digits=5, decimal_places=2, default=Decimal('40.00')
+  default_vat_rate: DecimalField, max_digits=5, decimal_places=2, default=Decimal('15.00')
+  delivery_charge_inside_dhaka: DecimalField, max_digits=8, decimal_places=2, default=Decimal('0')
+  delivery_charge_outside_dhaka: DecimalField, max_digits=8, decimal_places=2, default=Decimal('0')
+  methods/properties: load, save
+
+## core.AuditLog
+  id: BigAutoField, blank
+  user: ForeignKey, -> accounts.User, on_delete=SET_NULL, null, blank
+  action: CharField, max_length=40
+  model_label: CharField, max_length=80
+  object_id: CharField, max_length=40
+  changes: JSONField, blank, default=dict
+  created_at: DateTimeField, blank, not-editable
+  index: <Index: fields=['model_label', 'object_id'] name='core_auditl_model_l_bd2fc4_idx'>
+
+## core.ImportLog
+  id: BigAutoField, blank
+  kind: CharField, max_length=20, choices=products/stock/customers/images
+  filename: CharField, max_length=255
+  user: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  rows_ok: PositiveIntegerField, default=0
+  rows_failed: PositiveIntegerField, default=0
+  committed: BooleanField, default=False
+  report: JSONField, blank, default=list
+  created_at: DateTimeField, blank, not-editable
+
+## core.OwnerNotification
+  id: BigAutoField, blank
+  kind: CharField, max_length=20, choices=below_cost
+  order_item: ForeignKey, -> sales.OrderItem, on_delete=CASCADE, null, blank
+  message: CharField, max_length=255
+  is_read: BooleanField, default=False
+  created_at: DateTimeField, blank, not-editable
+  index: <Index: fields=['is_read', 'created_at'] name='core_ownern_is_read_b801b6_idx'>
+
+## accounts.User
+  id: BigAutoField, blank
+  role: CharField, max_length=20, default=User.Role.STORE_STAFF, choices=owner/store_staff/warehouse_staff
+  phone: CharField, max_length=20, blank
+  default_location: ForeignKey, -> inventory.Location, on_delete=SET_NULL, null, blank
+  methods/properties: can_approve_discounts, can_manage_coupons, can_move_stock, can_record_marketing_spend, can_sell, can_set_budgets, is_owner
+
+## catalog.Supplier
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  is_active: BooleanField, default=True
+  name: CharField, max_length=120
+  code: UpperCodeField, max_length=20, unique
+  phone: CharField, max_length=30, blank
+  notes: TextField, blank
+  methods/properties: clean, code_is_locked, save
+
+## catalog.Category
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  is_active: BooleanField, default=True
+  name: CharField, max_length=80, unique
+  marketing_budget: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  parent: ForeignKey, -> catalog.Category, on_delete=PROTECT, null, blank
+  methods/properties: marketing_remaining
+
+## catalog.Size
+  id: BigAutoField, blank
+  code: UpperCodeField, max_length=20, unique
+  label: CharField, max_length=40
+  sort_order: PositiveSmallIntegerField, default=0
+  methods/properties: clean, code_is_locked, save
+
+## catalog.Color
+  id: BigAutoField, blank
+  code: UpperCodeField, max_length=20, unique
+  label: CharField, max_length=40
+  hex_value: CharField, max_length=7, blank
+  methods/properties: clean, code_is_locked, save
+
+## catalog.ProductSizeBudget
+  id: BigAutoField, blank
+  product: ForeignKey, -> catalog.Product, on_delete=CASCADE
+  size: ForeignKey, -> catalog.Size, on_delete=PROTECT
+  amount: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  created_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  updated_at: DateTimeField, blank, not-editable
+  constraint: <UniqueConstraint: fields=('product', 'size') name='uniq_product_size_budget'>
+  methods/properties: clean, marketing_remaining, marketing_spent
+
+## catalog.Product
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  is_active: BooleanField, default=True
+  supplier: ForeignKey, -> catalog.Supplier, on_delete=PROTECT
+  product_code: UpperCodeField, max_length=20
+  name: CharField, max_length=160
+  category: ForeignKey, -> catalog.Category, on_delete=PROTECT
+  description: TextField, blank
+  style_keyword: CharField, max_length=40, blank
+  vat_rate: DecimalField, max_digits=5, decimal_places=2, default=Decimal('15.00')
+  marketing_budget: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  marketing_spent: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  packaging_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  default_list_price: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  default_cost_price: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  is_published: BooleanField, default=False
+  constraint: <UniqueConstraint: fields=('supplier', 'product_code') name='uniq_supplier_product_code'>
+  methods/properties: clean, codes_are_locked, marketing_remaining, save
+
+## catalog.ProductImage
+  id: BigAutoField, blank
+  product: ForeignKey, -> catalog.Product, on_delete=CASCADE
+  color: ForeignKey, -> catalog.Color, on_delete=PROTECT, null, blank
+  image: ImageField, max_length=255
+  sort_order: PositiveSmallIntegerField, default=0
+  is_primary: BooleanField, default=False
+  methods/properties: for_product_color, save
+
+## catalog.ProductVariant
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  is_active: BooleanField, default=True
+  product: ForeignKey, -> catalog.Product, on_delete=PROTECT
+  size: ForeignKey, -> catalog.Size, on_delete=PROTECT
+  color: ForeignKey, -> catalog.Color, on_delete=PROTECT
+  sku: CharField, max_length=100, unique, not-editable
+  sku_overridden: BooleanField, default=False
+  barcode: CharField, max_length=64, null, blank, unique
+  list_price: DecimalField, max_digits=12, decimal_places=2
+  cost_price: DecimalField, max_digits=12, decimal_places=2
+  weight_kg: DecimalField, max_digits=6, decimal_places=3, default=Decimal('0.500')
+  reorder_level: PositiveIntegerField, default=0
+  constraint: <UniqueConstraint: fields=('product', 'size', 'color') name='uniq_product_size_color'>
+  methods/properties: build_sku, clean, save
+
+## catalog.PriceRule
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  is_active: BooleanField, default=True
+  name: CharField, max_length=120
+  label: CharField, max_length=20, choices=sale/clearance/event
+  kind: CharField, max_length=10, choices=fixed/percent
+  value: DecimalField, max_digits=12, decimal_places=2
+  channel: CharField, max_length=20, blank, choices=in_store/online/popup
+  location: ForeignKey, -> inventory.Location, on_delete=CASCADE, null, blank
+  product: ForeignKey, -> catalog.Product, on_delete=CASCADE, null, blank
+  variant: ForeignKey, -> catalog.ProductVariant, on_delete=CASCADE, null, blank
+  category: ForeignKey, -> catalog.Category, on_delete=CASCADE, null, blank
+  starts_at: DateTimeField
+  ends_at: DateTimeField
+  priority: PositiveSmallIntegerField, default=10
+  methods/properties: clean, price_for
+
+## catalog.Coupon
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  is_active: BooleanField, default=True
+  code: UpperCodeField, max_length=20, unique
+  kind: CharField, max_length=10, choices=percent/fixed
+  value: DecimalField, max_digits=12, decimal_places=2
+  min_order_amount: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  starts_at: DateTimeField
+  ends_at: DateTimeField
+  usage_limit: PositiveIntegerField, null, blank
+  created_by: ForeignKey, -> accounts.User, on_delete=PROTECT
+  methods/properties: is_valid_now
+
+## catalog.CatalogImportBatch
+  id: BigAutoField, blank
+  content: BinaryField, not-editable
+  original_name: CharField, max_length=255
+  content_sha256: CharField, max_length=64
+  uploaded_by: ForeignKey, -> accounts.User, on_delete=PROTECT
+  uploaded_at: DateTimeField, blank, not-editable
+  applied_at: DateTimeField, null, blank
+  applied_by: ForeignKey, -> accounts.User, on_delete=PROTECT, null, blank
+  report: JSONField, blank, default=list
+  is_applied: BooleanField, default=False
+
+## catalog.MarketingSpend
+  id: BigAutoField, blank
+  product: ForeignKey, -> catalog.Product, on_delete=PROTECT, null, blank
+  location: ForeignKey, -> inventory.Location, on_delete=PROTECT, null, blank
+  amount: DecimalField, max_digits=12, decimal_places=2
+  note: CharField, max_length=255, blank
+  recorded_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  created_at: DateTimeField, blank, not-editable
+  index: <Index: fields=['product'] name='catalog_mar_product_8b4dd7_idx'>
+  index: <Index: fields=['location'] name='catalog_mar_locatio_824201_idx'>
+  methods/properties: clean, delete, save
+
+## catalog.MarketingCampaign
+  id: BigAutoField, blank
+  platform: CharField, max_length=12, choices=facebook/instagram/other
+  name: CharField, max_length=160
+  scheduled_at: DateTimeField, null, blank
+  starts_at: DateTimeField, null, blank
+  ends_at: DateTimeField, null, blank
+  planned_budget: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  currency: CharField, max_length=3, default='BDT'
+  objective: CharField, max_length=160, blank
+  notes: TextField, blank
+  ad_spend: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  content_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  shoot_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  creator_agency_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  status: CharField, max_length=12, default=MarketingCampaign.Status.PLANNED, choices=planned/active/completed/cancelled
+  product_budgets: JSONField, blank, default=dict
+  created_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  created_at: DateTimeField, blank, not-editable
+  allocation_finalized_at: DateTimeField, null, blank
+  variants: ManyToManyField, -> catalog.ProductVariant
+  methods/properties: actual_total, clean, finalize_allocations, save
+
+## catalog.CampaignVariant
+  id: BigAutoField, blank
+  campaign: ForeignKey, -> catalog.MarketingCampaign, on_delete=CASCADE
+  variant: ForeignKey, -> catalog.ProductVariant, on_delete=PROTECT
+  constraint: <UniqueConstraint: fields=('campaign', 'variant') name='uniq_campaign_variant'>
+  methods/properties: delete, save
+
+## catalog.CampaignVariantAllocation
+  id: BigAutoField, blank
+  campaign: ForeignKey, -> catalog.MarketingCampaign, on_delete=PROTECT
+  variant: ForeignKey, -> catalog.ProductVariant, on_delete=PROTECT
+  snapshot_product: ForeignKey, -> catalog.Product, on_delete=PROTECT
+  amount: DecimalField, max_digits=12, decimal_places=2
+  finalized_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  finalized_at: DateTimeField, blank, not-editable
+  constraint: <UniqueConstraint: fields=('campaign', 'variant') name='uniq_campaign_variant_allocation'>
+  methods/properties: delete, save
+
+## inventory.Location
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  is_active: BooleanField, default=True
+  name: CharField, max_length=120
+  code: CharField, max_length=20, unique
+  location_type: CharField, max_length=12, choices=outlet/warehouse/popup
+  pathao_store_id: CharField, max_length=30, blank
+  event_start: DateField, null, blank
+  event_end: DateField, null, blank
+  event_setup_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  event_marketing_budget: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  event_marketing_spent: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0')
+  methods/properties: clean, deactivate_expired_popups, is_open
+
+## inventory.StockLevel
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  variant: ForeignKey, -> catalog.ProductVariant, on_delete=PROTECT
+  location: ForeignKey, -> inventory.Location, on_delete=PROTECT
+  quantity: IntegerField, default=0
+  constraint: <UniqueConstraint: fields=('variant', 'location') name='uniq_stock_variant_location'>
+  constraint: <CheckConstraint: condition=(AND: ('quantity__gte', 0)) name='stock_level_not_negative'>
+
+## inventory.StockMovement
+  id: BigAutoField, blank
+  variant: ForeignKey, -> catalog.ProductVariant, on_delete=PROTECT
+  location: ForeignKey, -> inventory.Location, on_delete=PROTECT
+  quantity: IntegerField
+  movement_type: CharField, max_length=20, choices=opening/receipt/sale/return_to_stock/damaged_write_off/transfer_out/transfer_in/adjustment
+  unit_cost: DecimalField, max_digits=12, decimal_places=2, null, blank
+  occurred_at: DateTimeField, default=now
+  created_at: DateTimeField, blank, not-editable
+  created_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null, blank
+  transfer: ForeignKey, -> inventory.StockTransfer, on_delete=PROTECT, null, blank
+  order_item: ForeignKey, -> sales.OrderItem, on_delete=PROTECT, null, blank
+  return_item: ForeignKey, -> sales.ReturnItem, on_delete=PROTECT, null, blank
+  note: CharField, max_length=255, blank
+  constraint: <CheckConstraint: condition=(NOT (AND: ('quantity', 0))) name='movement_quantity_not_zero'>
+  index: <Index: fields=['variant', 'location'] name='inventory_s_variant_fcb2f1_idx'>
+  index: <Index: fields=['occurred_at'] name='inventory_s_occurre_16102c_idx'>
+  methods/properties: delete, save
+
+## inventory.StockTransfer
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  from_location: ForeignKey, -> inventory.Location, on_delete=PROTECT
+  to_location: ForeignKey, -> inventory.Location, on_delete=PROTECT
+  status: CharField, max_length=12, default=StockTransfer.Status.DRAFT, choices=draft/in_transit/received/cancelled
+  created_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  sent_at: DateTimeField, null, blank
+  received_at: DateTimeField, null, blank
+  note: CharField, max_length=255, blank
+  methods/properties: clean
+
+## inventory.StockTransferItem
+  id: BigAutoField, blank
+  transfer: ForeignKey, -> inventory.StockTransfer, on_delete=CASCADE
+  variant: ForeignKey, -> catalog.ProductVariant, on_delete=PROTECT
+  quantity_sent: PositiveIntegerField
+  quantity_received: PositiveIntegerField, null, blank
+  constraint: <UniqueConstraint: fields=('transfer', 'variant') name='uniq_transfer_variant'>
+
+## inventory.PurchaseOrder
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  supplier: ForeignKey, -> catalog.Supplier, on_delete=PROTECT
+  location: ForeignKey, -> inventory.Location, on_delete=PROTECT
+  po_number: CharField, max_length=30, null, blank, unique
+  status: CharField, max_length=12, default=PurchaseOrder.Status.DRAFT, choices=draft/ordered/partial/received/cancelled
+  ordered_at: DateTimeField, null, blank
+  notes: TextField, blank
+  created_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  methods/properties: delete, save
+
+## inventory.PurchaseOrderItem
+  id: BigAutoField, blank
+  purchase_order: ForeignKey, -> inventory.PurchaseOrder, on_delete=CASCADE
+  variant: ForeignKey, -> catalog.ProductVariant, on_delete=PROTECT
+  quantity_ordered: PositiveIntegerField
+  quantity_received: PositiveIntegerField, default=0
+  unit_cost: DecimalField, max_digits=12, decimal_places=2
+  constraint: <UniqueConstraint: fields=('purchase_order', 'variant') name='uniq_po_variant'>
+
+## inventory.ShootReservation
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  name: CharField, max_length=160
+  scheduled_at: DateTimeField
+  notes: TextField, blank
+  status: CharField, max_length=12, default=ShootReservation.Status.PLANNED, choices=planned/active/resolved/cancelled
+  created_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  resolved_at: DateTimeField, null, blank
+
+## inventory.ShootReservationItem
+  id: BigAutoField, blank
+  reservation: ForeignKey, -> inventory.ShootReservation, on_delete=CASCADE
+  variant: ForeignKey, -> catalog.ProductVariant, on_delete=PROTECT
+  source_location: ForeignKey, -> inventory.Location, on_delete=PROTECT
+  quantity_reserved: PositiveIntegerField
+  quantity_returned: PositiveIntegerField, default=0
+  quantity_written_off: PositiveIntegerField, default=0
+  due_at: DateTimeField, null, blank
+  returned_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null, blank
+  returned_at: DateTimeField, null, blank
+  write_off_reason: TextField, blank
+  written_off_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null, blank
+  written_off_at: DateTimeField, null, blank
+  constraint: <UniqueConstraint: fields=('reservation', 'variant', 'source_location') name='uniq_shoot_reservation_variant_location'>
+  methods/properties: clean
+
+## inventory.PurchaseOrderDeletionLog
+  id: BigAutoField, blank
+  po_number: CharField, max_length=30
+  deleted_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  deleted_at: DateTimeField, blank, not-editable
+  snapshot: JSONField, default=dict
+
+## sales.Order
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  order_number: CharField, max_length=20, null, blank, unique, not-editable
+  channel: CharField, max_length=20, choices=in_store/online/popup
+  location: ForeignKey, -> inventory.Location, on_delete=PROTECT
+  customer: ForeignKey, -> crm.Customer, on_delete=SET_NULL, null, blank
+  contact_name: CharField, max_length=120, blank
+  contact_phone: CharField, max_length=15, blank
+  sold_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null, blank
+  occurred_at: DateTimeField, default=now
+  paper_receipt_no: CharField, max_length=40, blank
+  status: CharField, max_length=12, default=Order.Status.PENDING, choices=pending/confirmed/dispatched/completed/cancelled
+  coupon: ForeignKey, -> catalog.Coupon, on_delete=SET_NULL, null, blank
+  subtotal_ex_vat: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  discount_total: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  vat_total: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  delivery_charge: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  packing_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  other_fees: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  coupon_discount: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  grand_total: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  notes: TextField, blank
+  index: <Index: fields=['occurred_at'] name='sales_order_occurre_4c62f5_idx'>
+  index: <Index: fields=['channel', 'occurred_at'] name='sales_order_channel_79d8c7_idx'>
+  methods/properties: entered_at, recalculate, save
+
+## sales.OrderItem
+  id: BigAutoField, blank
+  order: ForeignKey, -> sales.Order, on_delete=CASCADE
+  variant: ForeignKey, -> catalog.ProductVariant, on_delete=PROTECT
+  quantity: PositiveIntegerField
+  list_price: DecimalField, max_digits=12, decimal_places=2
+  expected_price: DecimalField, max_digits=12, decimal_places=2
+  unit_price: DecimalField, max_digits=12, decimal_places=2
+  unit_cost: DecimalField, max_digits=12, decimal_places=2
+  unit_packing_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  vat_rate: DecimalField, max_digits=5, decimal_places=2
+  vat_amount: DecimalField, max_digits=12, decimal_places=2, not-editable, default=Decimal('0.00')
+  price_rule: ForeignKey, -> catalog.PriceRule, on_delete=SET_NULL, null, blank
+  discount_reason: CharField, max_length=255, blank
+  approval_status: CharField, max_length=14, default=OrderItem.Approval.NOT_REQUIRED, choices=not_required/pending/approved/not_approved
+  high_discount_flag: BooleanField, default=False
+  approved_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null, blank
+  approved_at: DateTimeField, null, blank
+  constraint: <CheckConstraint: condition=(AND: ('quantity__gte', 1)) name='orderitem_quantity_min_1'>
+  index: <Index: fields=['approval_status'] name='sales_order_approva_74b998_idx'>
+  methods/properties: decide, discount_amount, discount_percent, from_variant, is_below_cost, line_subtotal, save
+
+## sales.Payment
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  order: ForeignKey, -> sales.Order, on_delete=PROTECT
+  method: CharField, max_length=10, choices=bkash/cod/cash
+  status: CharField, max_length=10, default=Payment.Status.PENDING, choices=pending/paid/failed/refunded
+  amount: DecimalField, max_digits=12, decimal_places=2
+  bkash_payment_id: CharField, max_length=64, blank
+  bkash_trx_id: CharField, max_length=64, null, blank, unique
+  fee_amount: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  recorded_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null, blank
+  updated_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null, blank
+  paid_at: DateTimeField, null, blank
+  methods/properties: customer_payment_amount, save
+
+## sales.PaymentEditLog
+  id: BigAutoField, blank
+  payment: ForeignKey, -> sales.Payment, on_delete=PROTECT
+  user: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  action: CharField, max_length=12, choices=created/edited
+  changes: JSONField, default=dict
+  created_at: DateTimeField, blank, not-editable
+
+## sales.PathaoCity
+  id: BigAutoField, blank
+  pathao_id: PositiveIntegerField, unique
+  name: CharField, max_length=80
+
+## sales.PathaoZone
+  id: BigAutoField, blank
+  pathao_id: PositiveIntegerField, unique
+  city: ForeignKey, -> sales.PathaoCity, on_delete=CASCADE
+  name: CharField, max_length=80
+
+## sales.PathaoArea
+  id: BigAutoField, blank
+  pathao_id: PositiveIntegerField, unique
+  zone: ForeignKey, -> sales.PathaoZone, on_delete=CASCADE
+  name: CharField, max_length=80
+
+## sales.Delivery
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  order: OneToOneField, -> sales.Order, on_delete=CASCADE, unique
+  courier: CharField, max_length=20, default='pathao'
+  recipient_name: CharField, max_length=120
+  recipient_phone: CharField, max_length=15
+  address_line: CharField, max_length=255
+  pathao_city_id: PositiveIntegerField, null, blank
+  pathao_zone_id: PositiveIntegerField, null, blank
+  pathao_area_id: PositiveIntegerField, null, blank
+  charge: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  courier_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  courier_processing_fee: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  consignment_id: CharField, max_length=64, blank
+  status: CharField, max_length=12, default=Delivery.Status.NOT_BOOKED, choices=not_booked/booked/in_transit/delivered/returned/cancelled
+  cod_amount_to_collect: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  cod_cash_received: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  cod_received_at: DateTimeField, null, blank
+  methods/properties: save
+
+## sales.SalesReturn
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  order: ForeignKey, -> sales.Order, on_delete=PROTECT
+  reason: CharField, max_length=255
+  refund_method: CharField, max_length=10, default=SalesReturn.RefundMethod.NONE, choices=none/cash/bkash
+  refund_amount: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  created_by: ForeignKey, -> accounts.User, on_delete=SET_NULL, null
+  note: TextField, blank
+
+## sales.ReturnItem
+  id: BigAutoField, blank
+  sales_return: ForeignKey, -> sales.SalesReturn, on_delete=CASCADE
+  order_item: ForeignKey, -> sales.OrderItem, on_delete=PROTECT
+  quantity: PositiveIntegerField
+  condition: CharField, max_length=12, choices=resellable/damaged
+  methods/properties: clean
+
+## sales.CouponRedemption
+  id: BigAutoField, blank
+  coupon: ForeignKey, -> catalog.Coupon, on_delete=PROTECT
+  order: OneToOneField, -> sales.Order, on_delete=CASCADE, unique
+  amount: DecimalField, max_digits=12, decimal_places=2
+  created_at: DateTimeField, blank, not-editable
+
+## sales.InvoiceCounter
+  id: BigAutoField, blank
+  name: CharField, max_length=20, unique, default='main'
+  last_number: PositiveIntegerField, default=0
+
+## sales.Invoice
+  id: BigAutoField, blank
+  order: OneToOneField, -> sales.Order, on_delete=PROTECT, unique
+  serial_number: PositiveIntegerField, unique
+  issued_at: DateTimeField, default=now
+  business_name: CharField, max_length=120
+  business_bin: CharField, max_length=30, blank
+  customer_name: CharField, max_length=120, blank
+  customer_phone: CharField, max_length=15, blank
+  customer_address: CharField, max_length=255, blank
+  subtotal_ex_vat: DecimalField, max_digits=12, decimal_places=2
+  vat_total: DecimalField, max_digits=12, decimal_places=2
+  delivery_charge: DecimalField, max_digits=12, decimal_places=2
+  discount_total: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  coupon_discount: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  packing_cost: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  other_fees: DecimalField, max_digits=12, decimal_places=2, default=Decimal('0.00')
+  grand_total: DecimalField, max_digits=12, decimal_places=2
+  is_cancelled: BooleanField, default=False
+  cancelled_at: DateTimeField, null, blank
+  cancel_reason: CharField, max_length=255, blank
+  methods/properties: delete, issue
+
+## crm.Customer
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  mobile: CharField, max_length=15, unique
+  name: CharField, max_length=120, blank
+  email: EmailField, max_length=254, blank
+  first_seen_location: ForeignKey, -> inventory.Location, on_delete=SET_NULL, null, blank
+  user: OneToOneField, -> accounts.User, on_delete=SET_NULL, null, blank, unique
+  methods/properties: clean, preferences, save
+
+## crm.CustomerAddress
+  id: BigAutoField, blank
+  created_at: DateTimeField, blank, not-editable
+  updated_at: DateTimeField, blank, not-editable
+  customer: ForeignKey, -> crm.Customer, on_delete=CASCADE
+  label: CharField, max_length=40, blank
+  address_line: CharField, max_length=255
+  pathao_city_id: PositiveIntegerField, null, blank
+  pathao_zone_id: PositiveIntegerField, null, blank
+  pathao_area_id: PositiveIntegerField, null, blank
+  is_default: BooleanField, default=False

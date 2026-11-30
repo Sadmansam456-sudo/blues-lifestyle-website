@@ -1,0 +1,21 @@
+# Python / Django
+.venv/
+__pycache__/
+*.py[cod]
+*.bak
+
+# Local secrets and database
+.env
+.env.*
+!.env.example
+!/.env.docker.example
+db.sqlite3
+
+# User uploads and generated reports
+media/
+audit_report.txt
+models_report.txt
+str_methods.txt
+
+# Editors
+.vscode/
