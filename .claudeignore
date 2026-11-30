@@ -1,0 +1,15 @@
+.git
+.gitignore
+.venv
+.vscode
+__pycache__
+*.py[cod]
+*.bak
+.env
+.env.*
+db.sqlite3
+media/
+audit_report.txt
+models_report.txt
+str_methods.txt
+\catalog\migrations
